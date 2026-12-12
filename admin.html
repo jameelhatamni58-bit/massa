@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>מסה | ניהול</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef1f4;--ink:#1B2530;--muted:#5b6673;--card:#fff;--line:#d9dfe5;--blue:#1E62C0;--green:#1E7A3C;--red:#B3261E;--orange:#D35400;--soft:#f6f8fa}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Heebo,Arial,sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+.top{position:sticky;top:0;z-index:5;background:#1B2530;color:#fff;display:flex;align-items:center;gap:18px;padding:0 22px;height:56px}
+.logo{font-weight:800;font-size:19px;letter-spacing:.5px;white-space:nowrap}.logo small{font-weight:500;opacity:.7;font-size:13px;margin-inline-start:6px}
+.tabs{display:flex;gap:2px;flex:1;overflow-x:auto}
+.tabs button{background:none;border:0;color:#c9d3dd;padding:16px 14px;border-bottom:3px solid transparent;white-space:nowrap}
+.tabs button.on{color:#fff;border-bottom-color:#7FB0E6;font-weight:700}
+.tabs .cnt{display:inline-block;min-width:20px;padding:0 6px;margin-inline-start:6px;border-radius:10px;background:#D35400;color:#fff;font-size:12px;line-height:20px;text-align:center}
+.me{font-size:13px;opacity:.85;white-space:nowrap}.me button{background:none;border:1px solid #556270;color:#fff;border-radius:6px;padding:3px 10px;margin-inline-start:8px}
+main{padding:20px 22px 40px;max-width:1500px;margin:0 auto}
+h1{font-size:22px;margin:0}h2{font-size:17px;margin:0 0 10px}
+.sub{color:var(--muted);font-size:13px}
+.bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.bar .sp{flex:1}
+.btn{border:0;border-radius:8px;background:var(--ink);color:#fff;padding:8px 14px;font-weight:600;min-height:36px}
+.btn.sec{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.btn.ok{background:var(--green)}.btn.warn{background:var(--red)}
+.btn.sm{padding:4px 10px;min-height:30px;font-size:13px}
+.btn:disabled{opacity:.45;cursor:default}
+.in{border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:#fff;min-height:36px}
+/* board */
+.board{display:grid;grid-template-columns:repeat(4,minmax(240px,1fr));gap:14px;align-items:start}
+.col{background:#e3e8ed;border-radius:12px;padding:10px;min-height:200px}
+.col h3{margin:2px 4px 10px;font-size:15px;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.col h3 span{font-weight:500;color:var(--muted);font-size:12px}
+.card{background:var(--card);border-radius:10px;padding:10px 12px;margin-bottom:8px;border:1px solid var(--line);cursor:pointer;display:block;width:100%;text-align:start}
+.card:hover{border-color:#9fb3c8}
+.card:focus-visible{outline:3px solid #7FB0E6;outline-offset:1px}
+.card .l1{display:flex;justify-content:space-between;gap:6px;font-size:13px;color:var(--muted)}
+.card .nm{font-weight:700;font-size:15px;margin:2px 0}
+.card .l3{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px}
+.card .act{margin-top:8px;display:flex;gap:6px}
+.tag{display:inline-block;border-radius:6px;padding:0 7px;font-size:12px;font-weight:600;line-height:20px;background:var(--soft);color:var(--muted)}
+.tag.red{background:#fde7e5;color:var(--red)}.tag.org{background:#fdeee3;color:var(--orange)}.tag.blue{background:#e6effb;color:var(--blue)}.tag.green{background:#e5f3ea;color:var(--green)}
+.sw{width:14px;height:14px;border-radius:50%;border:1px solid #0003;display:inline-block;vertical-align:-2px}
+.prog{height:6px;border-radius:3px;background:#e3e8ed;overflow:hidden;margin-top:6px}.prog i{display:block;height:100%;background:var(--blue)}
+.empty{color:var(--muted);font-size:13px;text-align:center;padding:24px 8px}
+.foot{font-size:13px;color:var(--muted);margin:6px 4px 0}
+.foot button{background:none;border:0;color:var(--blue);padding:0;text-decoration:underline}
+/* drawer */
+.scrim{position:fixed;inset:0;background:#0006;z-index:9;display:none}
+.drawer{position:fixed;inset-block:0;inset-inline-start:0;width:min(560px,100%);background:var(--card);z-index:10;overflow:auto;padding:20px 22px 40px;box-shadow:0 0 30px #0003;display:none}
+.open .scrim,.open .drawer{display:block}
+.dh{display:flex;justify-content:space-between;align-items:start;gap:10px;margin-bottom:12px}
+.x{background:none;border:0;font-size:22px;line-height:1;padding:4px 8px}
+.blk{margin-top:18px}.blk h4{margin:0 0 8px;font-size:14px;color:var(--muted);font-weight:600}
+.kv{display:grid;grid-template-columns:120px 1fr;gap:4px 12px;font-size:14px}.kv b{font-weight:500;color:var(--muted)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+td,th{border-bottom:1px solid var(--line);padding:7px 6px;text-align:start;vertical-align:top}
+th{color:var(--muted);font-weight:600;font-size:13px}
+.slot{display:flex;align-items:center;gap:8px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;margin-bottom:6px}
+.slot b{width:54px;color:var(--muted);font-weight:600;font-size:13px}
+.ev{font-size:13px;color:var(--muted);padding:4px 0;border-bottom:1px dashed var(--line)}
+/* panels */
+.panel{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:16px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.color{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.color .sw{width:26px;height:26px}
+.color.out{opacity:.55}.color .nm{flex:1}
+.sw2{position:relative;width:42px;height:24px;border-radius:12px;background:#c4ccd4;border:0;flex:none}
+.sw2::after{content:"";position:absolute;top:3px;inset-inline-end:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:.15s}
+.sw2[aria-checked=true]{background:var(--green)}.sw2[aria-checked=true]::after{inset-inline-end:21px}
+.field{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+.field .in{color:var(--ink);font-size:15px}
+.login{max-width:420px;margin:12vh auto;background:var(--card);border-radius:14px;padding:28px;border:1px solid var(--line)}
+.login h1{margin-bottom:6px}
+.msg{padding:10px 12px;border-radius:8px;background:#e6effb;color:#123f7a;font-size:14px;margin-top:12px}
+.msg.err{background:#fde7e5;color:var(--red)}
+#toast{position:fixed;bottom:20px;inset-inline-start:50%;transform:translateX(50%);background:#1B2530;color:#fff;padding:10px 18px;border-radius:10px;font-size:14px;opacity:0;transition:.2s;pointer-events:none;z-index:20}
+#toast.on{opacity:1}
+.hide{display:none!important}
+@media(max-width:1000px){.board{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.board{grid-template-columns:1fr}.top{gap:8px;padding:0 10px}.logo small{display:none}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script>
+const sb = supabase.createClient(MASSA_CFG.url, MASSA_CFG.key);
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ST = {unpaid:'ממתינה לתשלום',urgent:'בקשה דחופה',paywait:'שולם · לאישור',fix:'תיקון קובץ',queued:'בתור',printing:'בהדפסה',finishing:'ניקוי והרכבה',ready:'מוכן לאיסוף',shipped:'נשלח',delivered:'נמסר',failed:'תקלה · ממתינה לסטודנטית',cancelled:'בוטלה'};
+const COLS = [
+  {id:'todo', t:'לטיפול עכשיו', st:['urgent','paywait','fix','failed']},
+  {id:'queue',t:'בתור להדפסה', st:['queued']},
+  {id:'print',t:'בהדפסה', st:['printing','finishing']},
+  {id:'ready',t:'מוכן', st:['ready','shipped']}];
+const S = {user:null, me:null, tab:'board', orders:[], colors:[], textures:[], settings:{}, open:null, events:[], q:''};
+let toastT;
+function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>e.classList.remove('on'),2600)}
+const today = () => { const d=new Date(); d.setHours(0,0,0,0); return d };
+const dt = s => s ? new Date(s+'T00:00:00') : null;
+const fmtD = s => { if(!s) return '—'; const d=dt(s); return d.toLocaleDateString('he-IL',{weekday:'short',day:'numeric',month:'numeric'}) };
+const fmtT = s => new Date(s).toLocaleString('he-IL',{day:'numeric',month:'numeric',hour:'2-digit',minute:'2-digit'});
+const colorOf = id => S.colors.find(c=>c.id===id);
+const texName = id => (S.textures.find(t=>t.id===id)||{}).name||id;
+function risk(o){
+  if(['ready','shipped','delivered','cancelled','unpaid'].includes(o.status) || !o.ready_date) return null;
+  const days = Math.round((dt(o.ready_date)-today())/864e5);
+  if(days<0) return ['red','באיחור'];
+  if(days<=1) return ['org', days===0?'להיום':'למחר'];
+  return null;
+}
+function usedColors(o){ const b=(o.spec&&o.spec.bodies)||[]; const ids=[...new Set(b.map(x=>x.color).filter(Boolean))]; if(!ids.length && o.spec&&o.spec.colors) return [...new Set(Object.values(o.spec.colors))]; return ids }
+
+/* ---------- data ---------- */
+async function load(){
+  const [o,c,s,x] = await Promise.all([
+    sb.from('orders').select('*, student:profiles!orders_student_id_fkey(full_name,email)').neq('status','cancelled').order('ready_date',{ascending:true,nullsFirst:false}),
+    sb.from('colors').select('*').order('sort'),
+    sb.from('settings').select('*'),
+    sb.from('textures').select('*').order('sort')]);
+  if(o.error){ toast('שגיאה בטעינת ההזמנות'); console.error(o.error) }
+  S.orders = o.data||[]; S.colors = c.data||[]; S.textures = x.data||[]; S.settings = Object.fromEntries((s.data||[]).map(r=>[r.key,r.value]));
+  render();
+}
+async function act(fn, args, okMsg){
+  const {error} = await sb.rpc(fn, args);
+  if(error){ toast('הפעולה לא בוצעה: '+error.message); return false }
+  toast(okMsg); await load(); if(S.open) await openOrder(S.open); return true;
+}
+async function setStatus(id, status, okMsg, extra){
+  const {error} = await sb.from('orders').update({status, ...(extra||{})}).eq('id', id);
+  if(error){ toast('הפעולה לא בוצעה: '+error.message); return }
+  toast(okMsg); await load(); if(S.open) await openOrder(S.open);
+}
+
+/* ---------- actions per status: one main action per card ---------- */
+function mainAction(o){
+  switch(o.status){
+    case 'paywait': return ['התשלום התקבל', ()=>act('staff_approve',{oid:o.id},`#${o.id} אושרה ועברה לתור`), 'ok'];
+    case 'urgent':  return ['אישור הבקשה הדחופה', ()=>act('staff_approve',{oid:o.id},`#${o.id} אושרה ועברה לתור`), 'ok'];
+    case 'fix':     return ['הקובץ תוקן', ()=>setStatus(o.id,'queued',`#${o.id} עברה לתור`)];
+    case 'queued':  return ['התחלת הדפסה', ()=>setStatus(o.id,'printing',`#${o.id} בהדפסה`,{print_progress:0})];
+    case 'printing':return ['ההדפסה הסתיימה', ()=>setStatus(o.id,'finishing',`#${o.id} עברה לניקוי`,{print_progress:100})];
+    case 'finishing': return o.recv==='ship'
+      ? ['נשלח', ()=>setStatus(o.id,'shipped',`#${o.id} סומנה כנשלחה`,{ready_at:new Date().toISOString()})]
+      : ['מוכן לאיסוף', ()=>setStatus(o.id,'ready',`#${o.id} מוכנה. הסטודנטית תקבל הודעה`,{ready_at:new Date().toISOString()})];
+    case 'ready': case 'shipped': return ['נמסר', ()=>act('staff_deliver',{oid:o.id},`#${o.id} נמסרה`), 'ok'];
+  }
+  return null;
+}
+
+/* ---------- views ---------- */
+function shell(body){
+  const todo = S.orders.filter(o=>['urgent','paywait','fix'].includes(o.status)).length;
+  const admin = S.me.role==='admin';
+  const tabs = [['board','היום',todo],['desk','מסירה'],['all','כל ההזמנות'],['stock','מלאי צבעים'],...(admin?[['settings','מחירים והגדרות'],['team','צוות']]:[])];
+  $('#app').innerHTML = `<header class="top"><div class="logo">מסה<small>ניהול</small></div>
+   <nav class="tabs" aria-label="אזורי ניהול">${tabs.map(([k,t,n])=>`<button data-tab="${k}" class="${S.tab===k?'on':''}" ${S.tab===k?'aria-current="page"':''}>${t}${n?`<span class="cnt">${n}</span>`:''}</button>`).join('')}</nav>
+   <div class="me">${esc(S.me.full_name||S.user.email)} · ${S.me.role==='admin'?'מנהלת':'נציג/ה'}<button data-out="1">יציאה</button></div></header>
+   <main>${body}</main>
+   <div class="scrim" data-close="1"></div><aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="dtitle"></aside>`;
+  document.body.classList.toggle('open', !!S.open);
+  if(S.open) $('#drawer').innerHTML = drawerHTML();
+}
+function cardHTML(o){
+  const r = risk(o), a = mainAction(o), cols = usedColors(o);
+  return `<div class="card" role="button" tabindex="0" data-open="${o.id}">
+    <div class="l1"><span>#${o.id} · ${esc(o.student?.full_name||o.student?.email||'')}</span><span>${o.recv==='ship'?'משלוח':'איסוף'}</span></div>
+    <div class="nm">${esc(o.name)}</div>
+    <div class="l3">${r?`<span class="tag ${r[0]}">${r[1]}</span>`:''}<span class="tag ${o.status==='urgent'?'org':o.status==='failed'?'red':''}">${ST[o.status]}</span>
+      <span>${fmtD(o.ready_date)}</span>${o.parts>1?`<span>· ${o.parts} חלקים</span>`:''}
+      ${cols.map(id=>{const c=colorOf(id);return c?`<span class="sw" style="background:${c.hex}" title="${esc(c.name)}"></span>`:''}).join('')}</div>
+    ${o.status==='printing'?`<div class="prog" aria-label="התקדמות הדפסה ${o.print_progress}%"><i style="width:${o.print_progress}%"></i></div>`:''}
+    ${a?`<div class="act"><button class="btn sm ${a[2]||''}" data-main="${o.id}">${a[0]}</button></div>`:''}
+  </div>`;
+}
+function boardView(){
+  const unpaid = S.orders.filter(o=>o.status==='unpaid').length;
+  const hours = S.orders.filter(o=>o.status==='queued').reduce((s,o)=>s+(+o.est_hours||0),0);
+  const cap = (S.settings.schedule||{}).hours_per_day||20;
+  return `<div class="bar"><h1>היום</h1><span class="sub">${new Date().toLocaleDateString('he-IL',{weekday:'long',day:'numeric',month:'long'})}</span></div>
+  <div class="board">${COLS.map(c=>{
+    const list = S.orders.filter(o=>c.st.includes(o.status));
+    const note = c.id==='queue'&&hours ? `<span>כ-${Math.round(hours)} שעות · ${(hours/cap).toFixed(1)} ימי מדפסת</span>` : `<span>${list.length||''}</span>`;
+    return `<section class="col" aria-label="${c.t}"><h3>${c.t}${note}</h3>
+      ${list.map(cardHTML).join('') || `<div class="empty">${c.id==='todo'?'אין מה לאשר כרגע':'אין הזמנות'}</div>`}
+      ${c.id==='todo'&&unpaid?`<p class="foot">${unpaid} ${unpaid>1?'הזמנות ממתינות':'הזמנה ממתינה'} לתשלום מהסטודנטיות. <button data-tab="all">לרשימה</button></p>`:''}
+    </section>`}).join('')}</div>`;
+}
+function deskView(){
+  const id = +S.q; const o = id ? S.orders.find(x=>x.id===id) : null;
+  return `<div class="bar"><h1>מסירה</h1></div>
+  <div class="panel" style="max-width:560px"><label class="field">מספר הזמנה<input class="in" id="deskq" inputmode="numeric" placeholder="למשל 1001" value="${esc(S.q)}" autofocus></label>
+  ${S.q? (o? `<div class="blk">${cardHTML(o)}</div>` : `<div class="msg err">לא נמצאה הזמנה פעילה עם המספר הזה.</div>`) : `<p class="sub" style="margin:10px 0 0">מוכנות לאיסוף עכשיו: ${S.orders.filter(o=>o.status==='ready').map(o=>`<button class="tag blue" style="border:0" data-pick="${o.id}">#${o.id}</button>`).join(' ')||'אין'}</p>`}</div>`;
+}
+function allView(){
+  const q = S.q.trim();
+  const list = S.orders.filter(o=>!q || String(o.id).includes(q) || (o.name||'').includes(q) || (o.student?.full_name||'').includes(q) || (o.student?.email||'').includes(q));
+  return `<div class="bar"><h1>כל ההזמנות</h1><span class="sp"></span><input class="in" id="allq" placeholder="חיפוש לפי מספר, שם או סטודנטית" value="${esc(S.q)}" style="width:280px"></div>
+  <div class="panel" style="padding:4px 8px"><table><thead><tr><th>#</th><th>הזמנה</th><th>סטודנטית</th><th>מצב</th><th>מועד</th><th>סכום</th></tr></thead><tbody>
+  ${list.map(o=>`<tr data-open="${o.id}" style="cursor:pointer"><td>${o.id}</td><td>${esc(o.name)}</td><td>${esc(o.student?.full_name||o.student?.email||'')}</td><td>${ST[o.status]}</td><td>${fmtD(o.ready_date)}</td><td>${o.price} ₪</td></tr>`).join('') || '<tr><td colspan="6" class="empty">אין הזמנות</td></tr>'}
+  </tbody></table></div>`;
+}
+function stockView(){
+  const out = S.colors.filter(c=>!c.in_stock).length;
+  return `<div class="bar"><h1>מלאי צבעים</h1><span class="sub">${out?`${out} ${out>1?'צבעים חסרים':'צבע חסר'}. הסטודנטיות רואות ${out>1?'אותם':'אותו'} מעומעם ולא יכולות לבחור ${out>1?'בהם':'בו'}.`:'כל הצבעים במלאי. צבע שמסמנים כחסר נעלם מהבחירה של הסטודנטיות.'}</span></div>
+  <div class="panel"><div class="grid2">${S.colors.map(c=>`
+    <div class="color ${c.in_stock?'':'out'}"><span class="sw" style="background:${c.hex}"></span><span class="nm">${esc(c.name)}<br><span class="sub">${esc(c.family)}</span></span>
+    <button class="sw2" role="switch" aria-checked="${c.in_stock}" aria-label="${esc(c.name)} במלאי" data-stock="${c.id}"></button></div>`).join('')}</div></div>`;
+}
+const PRICE_F = [['per_gram','מחיר לגרם (₪)'],['extra_color','צבע נוסף (₪)'],['per_part','חלוקה, לכל חלק (₪)'],['cleanup_kit','ניקוי וערכת הרכבה (₪)'],['team_fix','תיקון קובץ על ידי הצוות (₪)'],['removable_plot','מגרש כחלק נשלף (₪)'],['max_colors','מספר צבעים מרבי בהדפסה']];
+const SCHED_F = [['hours_per_day','שעות הדפסה ביום'],['lead_days','ימים מינימליים עד מסירה רגילה'],['ship_days','ימי עסקים למשלוח'],['keep_days','ימים לשמירת הזמנה לאיסוף']];
+function settingsView(){
+  const p=S.settings.pricing||{}, s=S.settings.schedule||{}, k=S.settings.pickup||{}, b=S.settings.bit||{};
+  const f=(grp,arr,v)=>arr.map(([key,l])=>`<label class="field">${l}<input class="in" type="number" step="any" min="0" data-set="${grp}.${key}" value="${v[key]??''}"></label>`).join('');
+  return `<div class="bar"><h1>מחירים והגדרות</h1><span class="sp"></span><button class="btn" data-savesettings="1">שמירה</button></div>
+  <div class="panel"><h2>מחירים</h2><div class="grid2">${f('pricing',PRICE_F,p)}</div></div>
+  <div class="panel"><h2>טקסטורות</h2><div class="grid2">${S.textures.filter(t=>t.id!=='smooth').map(t=>`<label class="field">${esc(t.name)} (₪ לגוש)<input class="in" type="number" min="0" data-tex="${t.id}" value="${t.price}"></label>`).join('')}</div></div>
+  <div class="panel"><h2>זמנים</h2><div class="grid2">${f('schedule',SCHED_F,s)}</div></div>
+  <div class="panel"><h2>איסוף ותשלום</h2><div class="grid2">
+   <label class="field">מקום האיסוף<input class="in" data-set="pickup.text" value="${esc(k.text)}"></label>
+   <label class="field">ימים<input class="in" data-set="pickup.days" value="${esc(k.days)}"></label>
+   <label class="field">שעות<input class="in" data-set="pickup.hours" value="${esc(k.hours)}"></label>
+   <label class="field">קישור תשלום בביט<input class="in" dir="ltr" data-set="bit.link" value="${esc(b.link||'')}" placeholder="https://..."></label></div>
+   <p class="sub">כל עוד אין קישור ביט אישי, הסטודנטיות רואות קוד לדוגמה.</p></div>`;
+}
+async function teamView(){
+  const [{data:staff},{data:inv}] = await Promise.all([
+    sb.from('profiles').select('id,full_name,email,role').neq('role','student').order('role'),
+    sb.from('staff_invites').select('*').order('created_at')]);
+  const joined = new Set((staff||[]).map(p=>(p.email||'').toLowerCase()));
+  return `<div class="bar"><h1>צוות</h1></div>
+  <div class="panel"><h2>אנשי צוות</h2><table><thead><tr><th>שם</th><th>מייל</th><th>תפקיד</th><th></th></tr></thead><tbody>
+  ${(staff||[]).map(p=>`<tr><td>${esc(p.full_name||'—')}</td><td dir="ltr" style="text-align:end">${esc(p.email)}</td><td>${p.role==='admin'?'מנהלת':'נציג/ה'}</td>
+   <td>${p.id===S.user.id?'':`<button class="btn sec sm" data-role="${p.id}" data-to="${p.role==='admin'?'operator':'admin'}">${p.role==='admin'?'להפוך לנציג/ה':'להפוך למנהלת'}</button> <button class="btn sec sm" data-role="${p.id}" data-to="student">הסרה מהצוות</button>`}</td></tr>`).join('')}
+  ${(inv||[]).filter(i=>!joined.has(i.email.toLowerCase())).map(i=>`<tr><td class="sub">עוד לא נכנס/ה</td><td dir="ltr" style="text-align:end">${esc(i.email)}</td><td>${i.role==='admin'?'מנהלת':'נציג/ה'}</td><td><button class="btn sec sm" data-uninvite="${esc(i.email)}">ביטול הזמנה</button></td></tr>`).join('')}
+  </tbody></table></div>
+  <div class="panel" style="max-width:640px"><h2>הוספת איש/אשת צוות</h2>
+   <div class="bar" style="margin:0"><input class="in" id="invmail" type="email" dir="ltr" placeholder="name@campus.technion.ac.il" style="flex:1"><select class="in" id="invrole"><option value="operator">נציג/ה</option><option value="admin">מנהלת</option></select><button class="btn" data-invite="1">הוספה</button></div>
+   <p class="sub">נציג/ה מאשר/ת תשלומים, מעדכן/ת מצב הדפסה ומוסר/ת הזמנות. רק מנהלת משנה מחירים וצוות. ההרשאה ניתנת ברגע שהאדם נכנס עם המייל הזה.</p></div>`;
+}
+function drawerHTML(){
+  const o = S.orders.find(x=>x.id===S.open); if(!o) return '';
+  const a = mainAction(o), sp=o.spec||{}, bodies=sp.bodies||[], cols=usedColors(o);
+  const tex = {}; bodies.forEach(b=>{ if(b.texture&&b.texture!=='smooth') (tex[b.texture]=tex[b.texture]||[]).push(b.name) });
+  const canFail = ['queued','printing','finishing'].includes(o.status);
+  return `<div class="dh"><div><div class="sub">#${o.id} · ${ST[o.status]}</div><h2 id="dtitle" style="font-size:20px;margin:2px 0 0">${esc(o.name)}</h2></div><button class="x" data-close="1" aria-label="סגירה">✕</button></div>
+  ${o.status==='failed'?`<div class="msg err">הסטודנטית קיבלה הודעה על התקלה ומועד חדש (${fmtD(o.ready_date)}). ההזמנה תחזור לתור כשתאשר.</div>`:''}
+  <div class="act" style="display:flex;gap:8px;flex-wrap:wrap">${a?`<button class="btn ${a[2]||''}" data-main="${o.id}">${a[0]}</button>`:''}
+   ${o.file_path?`<button class="btn sec" data-file="${o.id}">הורדת הקובץ</button>`:''}
+   ${canFail?`<button class="btn sec" data-failopen="1">דיווח על תקלה</button>`:''}</div>
+  <form id="failf" class="panel hide" style="margin-top:12px"><h4 style="margin:0 0 8px">תקלה בהדפסה</h4>
+   <div class="grid2"><label class="field">מועד חדש<input class="in" type="date" name="d" required min="${new Date().toISOString().slice(0,10)}"></label>
+   <label class="field">מה קרה (יוצג לסטודנטית)<input class="in" name="n" maxlength="200" placeholder="למשל: ההדפסה התנתקה מהמשטח"></label></div>
+   <div style="margin-top:10px;display:flex;gap:8px"><button class="btn warn" type="submit">שליחה לסטודנטית</button><button class="btn sec" type="button" data-failopen="0">ביטול</button></div></form>
+  ${o.status==='printing'?`<div class="blk"><h4>התקדמות ההדפסה: <span id="pv">${o.print_progress}%</span></h4><input type="range" min="0" max="100" step="5" value="${o.print_progress}" data-prog="${o.id}" style="width:100%" aria-label="התקדמות ההדפסה"></div>`:''}
+  <div class="blk"><h4>פרטים</h4><div class="kv">
+   <b>סטודנטית</b><span>${esc(o.student?.full_name||'')} <span class="sub" dir="ltr">${esc(o.student?.email||'')}</span></span>
+   <b>מועד</b><span>${fmtD(o.ready_date)}${o.due_date&&o.due_date!==o.ready_date?` <span class="sub">(התבקש ${fmtD(o.due_date)})</span>`:''}</span>
+   <b>קבלה</b><span>${o.recv==='ship'?'משלוח · '+esc(o.ship_address||'כתובת לא נמסרה'):'איסוף מהטכניון'}</span>
+   <b>קנה מידה</b><span>${o.scale?'1:'+o.scale:'—'}${o.parts>1?` · ${o.parts} חלקים`:''}</span>
+   <b>הערכה</b><span>${o.est_grams?`כ-${o.est_grams} גרם`:''}${o.est_hours?` · כ-${Math.round(o.est_hours)} שעות`:''}</span>
+   <b>קובץ</b><span dir="ltr" style="text-align:end">${esc(o.file_name||'—')}</span></div></div>
+  <div class="blk"><h4>צבעים לטעינה במדפסת</h4>${cols.length?cols.map((id,i)=>{const c=colorOf(id);return `<div class="slot"><b>שקע ${i+1}</b><span class="sw" style="background:${c?c.hex:'#ccc'}"></span>${esc(c?c.name:id)}${c&&!c.in_stock?' <span class="tag red">חסר במלאי</span>':''}</div>`}).join(''):'<p class="sub">צבע אחד, לבן כברירת מחדל.</p>'}
+   ${bodies.length>1?`<details style="margin-top:6px"><summary class="sub">צבע לכל גוש (${bodies.length})</summary>${bodies.map(b=>{const c=colorOf(b.color);return `<div class="ev"><span class="sw" style="background:${c?c.hex:'#ccc'}"></span> ${esc(b.name)}${b.texture&&b.texture!=='smooth'?' · '+esc(texName(b.texture)):''}</div>`}).join('')}</details>`:''}</div>
+  ${Object.keys(tex).length?`<div class="blk"><h4>טקסטורות</h4>${Object.entries(tex).map(([t,n])=>`<div class="ev"><b>${esc(texName(t))}</b>: ${n.map(esc).join(', ')}</div>`).join('')}</div>`:''}
+  ${sp.plot?`<div class="blk"><h4>מגרש ההתערבות</h4><div class="ev">${esc(sp.plot.summary||'')}</div></div>`:''}
+  <div class="blk"><h4>חיוב</h4><table><tbody>${(o.lines||[]).map(l=>`<tr><td>${esc(l[0])}</td><td style="text-align:end;white-space:nowrap">${l[2]==='tbd'?'ייקבע':l[1]+' ₪'}</td></tr>`).join('')}
+   <tr><th>סה״כ</th><th style="text-align:end">${o.price} ₪</th></tr></tbody></table>
+   ${o.paid_at?`<p class="sub">הסטודנטית דיווחה על תשלום ב-${fmtT(o.paid_at)}</p>`:''}</div>
+  <div class="blk"><h4>הערה פנימית</h4><textarea class="in" id="snote" rows="2" style="width:100%" placeholder="רק הצוות רואה">${esc(o.staff_note||'')}</textarea><button class="btn sec sm" data-savenote="${o.id}" style="margin-top:6px">שמירת הערה</button></div>
+  ${o.product_rating||o.app_rating?`<div class="blk"><h4>משוב</h4><div class="kv">${o.product_rating?`<b>המודל</b><span>${'★'.repeat(o.product_rating)}</span>`:''}${o.app_rating?`<b>השירות</b><span>${'★'.repeat(o.app_rating)}</span>`:''}${o.app_feedback?`<b>הערה</b><span>${esc(o.app_feedback)}</span>`:''}</div></div>`:''}
+  <div class="blk"><h4>היסטוריה</h4>${S.events.map(e=>`<div class="ev">${fmtT(e.at)} · ${esc(e.kind==='status'?e.note.replace(/\w+/g,w=>ST[w]||w):e.kind==='created'?'ההזמנה נוצרה'+(e.note?' · '+e.note:''):e.note||e.kind)}</div>`).join('')||'<p class="sub">—</p>'}</div>`;
+}
+async function openOrder(id){
+  S.open = id;
+  const {data} = await sb.from('order_events').select('*').eq('order_id', id).order('at',{ascending:false});
+  S.events = data||[]; render();
+  setTimeout(()=>{const x=$('#drawer .x'); x&&document.activeElement===document.body&&x.focus()},0);
+}
+async function render(){
+  if(!S.user) return loginView();
+  if(!S.me || !['admin','operator'].includes(S.me.role)) return noAccess();
+  const v = {board:boardView,desk:deskView,all:allView,stock:stockView,settings:settingsView}[S.tab];
+  shell(v ? v() : await teamView());
+}
+
+/* ---------- sign-in ---------- */
+function loginView(msg, err, email){
+  $('#app').innerHTML = email
+   ? `<form class="login" id="codef"><h1>הקוד נשלח</h1><p class="sub">שלחנו קוד כניסה ל-<b dir="ltr">${esc(email)}</b>. אפשר להקליד אותו כאן, או ללחוץ על הקישור שבמייל.</p>
+      <label class="field" style="margin-top:14px">קוד מהמייל<input class="in" name="c" inputmode="numeric" autocomplete="one-time-code" dir="ltr" required pattern="[0-9]{6,10}" style="letter-spacing:4px;font-size:20px;text-align:center"></label>
+      <input type="hidden" name="e" value="${esc(email)}"><button class="btn" style="width:100%;margin-top:12px">כניסה</button>
+      <button type="button" class="btn sec" data-relogin="1" style="width:100%;margin-top:8px">מייל אחר</button>${msg?`<div class="msg ${err?'err':''}">${msg}</div>`:''}</form>`
+   : `<form class="login" id="loginf"><h1>מסה · ניהול</h1><p class="sub">כניסה לצוות. נשלח קוד למייל, בלי סיסמה.</p>
+      <label class="field" style="margin-top:14px">מייל<input class="in" type="email" name="e" dir="ltr" required autocomplete="email"></label>
+      <button class="btn" style="width:100%;margin-top:12px">שליחת קוד</button>${msg?`<div class="msg ${err?'err':''}">${msg}</div>`:''}</form>`;
+  const f=$('#app input:not([type=hidden])'); f&&f.focus();
+}
+function noAccess(){
+  $('#app').innerHTML = `<div class="login"><h1>אין הרשאת צוות</h1><p>המייל <b dir="ltr">${esc(S.user.email)}</b> לא מוגדר כאיש צוות. מנהלת המערכת יכולה להוסיף אותו במסך "צוות".</p><button class="btn sec" data-out="1">יציאה</button></div>`;
+}
+async function onSession(session){
+  S.user = session?.user || null;
+  if(S.user){
+    const {data} = await sb.from('profiles').select('*').eq('id', S.user.id).maybeSingle();
+    S.me = data;
+    if(S.me && ['admin','operator'].includes(S.me.role)){ await load(); subscribe(); return }
+  }
+  render();
+}
+let chan;
+function subscribe(){
+  if(chan) return;
+  chan = sb.channel('orders').on('postgres_changes',{event:'*',schema:'public',table:'orders'},()=>{ clearTimeout(subscribe.t); subscribe.t=setTimeout(load,400) }).subscribe();
+}
+
+/* ---------- events ---------- */
+document.addEventListener('submit', async e=>{
+  if(e.target.id==='loginf'){ e.preventDefault();
+    const email = e.target.e.value.trim();
+    const {error} = await sb.auth.signInWithOtp({email, options:{emailRedirectTo: location.origin+location.pathname, shouldCreateUser:true}});
+    error ? loginView('לא הצלחנו לשלוח: '+esc(error.message), true) : loginView('', false, email);
+  }
+  if(e.target.id==='codef'){ e.preventDefault();
+    const {error} = await sb.auth.verifyOtp({email:e.target.e.value, token:e.target.c.value.trim(), type:'email'});
+    if(error) return loginView('הקוד לא נכון או שפג תוקפו. אפשר לבקש קוד חדש.', true, e.target.e.value);
+    const {data} = await sb.auth.getSession(); onSession(data.session);
+  }
+  if(e.target.id==='failf'){ e.preventDefault();
+    await act('staff_fail',{oid:S.open,new_date:e.target.d.value,note:e.target.n.value||'תקלה בהדפסה'},'הסטודנטית קיבלה הודעה על התקלה ומועד חדש');
+  }
+});
+document.addEventListener('click', async e=>{
+  const t = e.target.closest('button,[data-open],[data-close]'); if(!t) return;
+  const d = t.dataset;
+  if(d.tab){ S.tab=d.tab; S.q=''; S.open=null; return render() }
+  if(d.relogin){ return loginView() }
+  if(d.out){ await sb.auth.signOut(); S.user=null; S.me=null; return render() }
+  if(d.main){ e.stopPropagation(); const o=S.orders.find(x=>x.id===+d.main); const a=o&&mainAction(o); if(a){ t.disabled=true; await a[1]() } return }
+  if(d.close){ S.open=null; return render() }
+  if(d.open){ return openOrder(+d.open) }
+  if(d.pick){ S.q=d.pick; return render() }
+  if(d.failopen!==undefined){ $('#failf').classList.toggle('hide', d.failopen==='0'); if(d.failopen!=='0') $('#failf [name=d]').focus(); return }
+  if(d.file){ const o=S.orders.find(x=>x.id===+d.file); const {data,error}=await sb.storage.from('models').createSignedUrl(o.file_path, 600, {download:o.file_name||true}); if(error) return toast('הקובץ לא נמצא'); location.href=data.signedUrl; return }
+  if(d.savenote){ const {error}=await sb.from('orders').update({staff_note:$('#snote').value}).eq('id',+d.savenote); toast(error?'לא נשמר':'ההערה נשמרה'); if(!error){ const o=S.orders.find(x=>x.id===+d.savenote); o.staff_note=$('#snote').value } return }
+  if(d.stock){ const c=S.colors.find(x=>x.id===d.stock); const v=!c.in_stock; const {error}=await sb.from('colors').update({in_stock:v}).eq('id',c.id); if(error) return toast('לא נשמר'); c.in_stock=v; toast(`${c.name}: ${v?'במלאי':'חסר במלאי'}`); return render() }
+  if(d.savesettings){
+    const groups={}; document.querySelectorAll('[data-set]').forEach(i=>{const [g,k]=i.dataset.set.split('.'); groups[g]=groups[g]||{...(S.settings[g]||{})}; groups[g][k]= i.type==='number' ? (i.value===''?null:+i.value) : (i.value.trim()||null)});
+    const rows = Object.entries(groups).map(([key,value])=>({key,value,updated_at:new Date().toISOString()}));
+    const tex=[...document.querySelectorAll('[data-tex]')].map(i=>({...S.textures.find(t=>t.id===i.dataset.tex),price:+i.value||0}));
+    const [r1,r2]=await Promise.all([sb.from('settings').upsert(rows), tex.length?sb.from('textures').upsert(tex):{error:null}]); const error=r1.error||r2.error; toast(error?'לא נשמר: '+error.message:'ההגדרות נשמרו. הסטודנטיות יראו אותן מיד'); if(!error) load(); return }
+  if(d.invite){ const em=$('#invmail').value.trim().toLowerCase(); if(!/^\S+@\S+\.\S+$/.test(em)) return toast('מייל לא תקין');
+    const role=$('#invrole').value;
+    const {data:ex}=await sb.from('profiles').select('id').ilike('email',em).maybeSingle();
+    const r = ex ? await sb.from('profiles').update({role}).eq('id',ex.id) : await sb.from('staff_invites').upsert({email:em,role});
+    toast(r.error?'לא נשמר: '+r.error.message:ex?'ההרשאה עודכנה':'נוסף. ההרשאה תינתן בכניסה הראשונה'); return render() }
+  if(d.uninvite){ await sb.from('staff_invites').delete().eq('email',d.uninvite); toast('ההזמנה בוטלה'); return render() }
+  if(d.role){ const {error}=await sb.from('profiles').update({role:d.to}).eq('id',d.role); toast(error?'לא נשמר':'עודכן'); return render() }
+});
+document.addEventListener('keydown', e=>{
+  if(e.key==='Escape' && S.open){ S.open=null; render() }
+  if((e.key==='Enter'||e.key===' ') && e.target.matches('.card[data-open]')){ e.preventDefault(); openOrder(+e.target.dataset.open) }
+});
+document.addEventListener('input', e=>{
+  if(e.target.id==='deskq'){ S.q=e.target.value.replace(/\D/g,''); const pos=e.target.selectionStart; render(); const i=$('#deskq'); if(i){i.focus();i.setSelectionRange(pos,pos)} }
+  if(e.target.id==='allq'){ S.q=e.target.value; render(); const i=$('#allq'); if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)} }
+  if(e.target.dataset.prog){ $('#pv').textContent=e.target.value+'%' }
+});
+document.addEventListener('change', async e=>{
+  if(e.target.dataset.prog){ const id=+e.target.dataset.prog, v=+e.target.value; const {error}=await sb.from('orders').update({print_progress:v}).eq('id',id); if(!error){ const o=S.orders.find(x=>x.id===id); o.print_progress=v; toast(`ההתקדמות עודכנה: ${v}%`) } }
+});
+
+sb.auth.getSession().then(({data})=>onSession(data.session));
+sb.auth.onAuthStateChange((ev, session)=>{ if((ev==='SIGNED_IN'&&!S.user)||ev==='SIGNED_OUT') setTimeout(()=>onSession(session),0) });
+</script>
+</body>
+</html>
