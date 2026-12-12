@@ -30,13 +30,22 @@
     let st = null, pinch = null; const pts = new Map();
     c.addEventListener('pointerdown', (e) => { pts.set(e.pointerId, [e.clientX, e.clientY]); c.setPointerCapture(e.pointerId); st = { x: e.clientX, y: e.clientY, rx: V.rx, ry: V.ry }; if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), dist: V.dist }; } });
     c.addEventListener('pointermove', (e) => { if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, [e.clientX, e.clientY]);
-      if (pinch && pts.size === 2) { const [a, b] = [...pts.values()]; V.dist = Math.max(V.r * 0.6, Math.min(V.r * 8, pinch.dist * pinch.d / Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])))); draw(); return; }
-      if (!st) return; V.ry = st.ry + (e.clientX - st.x) * 0.01; V.rx = Math.max(-1.5, Math.min(0.2, st.rx + (e.clientY - st.y) * 0.01)); draw(); });
+      if (pinch && pts.size === 2) { const [a, b] = [...pts.values()]; V.dist = Math.max(V.r * 0.6, Math.min(V.r * 8, pinch.dist * pinch.d / Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1])))); drawSoon(); return; }
+      if (!st) return; V.ry = st.ry + (e.clientX - st.x) * 0.01; V.rx = Math.max(-1.5, Math.min(0.2, st.rx + (e.clientY - st.y) * 0.01)); drawSoon(); });
     const up = (e) => { pts.delete(e.pointerId); if (pts.size < 2) pinch = null; if (!pts.size) st = null; };
     c.addEventListener('pointerup', up); c.addEventListener('pointercancel', up);
-    c.addEventListener('wheel', (e) => { e.preventDefault(); V.dist = Math.max(V.r * 0.6, Math.min(V.r * 8, V.dist * (e.deltaY > 0 ? 1.1 : 0.9))); draw(); }, { passive: false });
+    c.addEventListener('wheel', (e) => { e.preventDefault(); V.dist = Math.max(V.r * 0.6, Math.min(V.r * 8, V.dist * (e.deltaY > 0 ? 1.1 : 0.9))); drawSoon(); }, { passive: false });
     return V;
   }
+
+  /* fit the camera to where most of the model is, so a stray far object does not shrink the view */
+  function robustFit(arrays, THREE) { const xs = [], ys = [], zs = []; let total = 0; arrays.forEach((a) => { total += a.length / 3; });
+    const step = Math.max(1, Math.floor(total / 60000)); let k = 0;
+    arrays.forEach((a) => { for (let i = 0; i < a.length; i += 3) { if ((k++ % step) === 0) { xs.push(a[i]); ys.push(a[i + 1]); zs.push(a[i + 2]); } } });
+    if (!xs.length) return null; const q = (arr, f) => { const s = arr.slice().sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.max(0, Math.floor(f * (s.length - 1))))]; };
+    const lo = new THREE.Vector3(q(xs, 0.01), q(ys, 0.01), q(zs, 0.01)), hi = new THREE.Vector3(q(xs, 0.99), q(ys, 0.99), q(zs, 0.99));
+    const b = new THREE.Box3(lo, hi); return { c: b.getCenter(new THREE.Vector3()), s: b.getSize(new THREE.Vector3()) }; }
+  let raf = 0; function drawSoon() { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; draw(); }); }
   function draw() { if (!V || !V.el) return; const { cam, renderer, scene } = V, w = V.el.clientWidth || 300, h = V.el.clientHeight || 180;
     renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix();
     const d = V.dist; if (V.top) { cam.up.set(0, 0, -1); cam.position.set(0, d * 0.6, 0.0001); } else { cam.up.set(0, 1, 0); cam.position.set(Math.sin(V.ry) * Math.cos(V.rx) * d, -Math.sin(V.rx) * d, Math.cos(V.ry) * Math.cos(V.rx) * d); } cam.lookAt(0, 0, 0); renderer.render(scene, cam); }
@@ -56,7 +65,7 @@
         if (ov.seg && ov.seg.length) { const a = new Float32Array(ov.seg.length); for (let i = 0; i < a.length; i++) a[i] = ov.seg[i] * k; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3)); v.group.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xF26B38, linewidth: 2 }))); }
         if (ov.pts && ov.pts.length) { const a = new Float32Array(ov.pts.length * 3); ov.pts.forEach((p, i) => { a[i * 3] = p[0] * k; a[i * 3 + 1] = p[1] * k; a[i * 3 + 2] = p[2] * k; }); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3)); v.group.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xF26B38, size: 5, sizeAttenuation: false }))); } }
       if (box.isEmpty()) box.set(new THREE.Vector3(-1, -1, -1), new THREE.Vector3(1, 1, 1));
-      const c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3()); v.group.position.set(0, 0, 0); v.group.children.forEach((o) => o.position.set(-c.x, -c.y, -c.z));
+      const rf = robustFit(sel.map((i) => model.layers[i] && model.layers[i].tris).filter(Boolean), THREE), c = rf ? rf.c : box.getCenter(new THREE.Vector3()), s = rf ? rf.s : box.getSize(new THREE.Vector3()); v.group.position.set(0, 0, 0); v.group.children.forEach((o) => o.position.set(-c.x, -c.y, -c.z));
       v.r = Math.max(s.x, s.y, s.z) || 1; v.dist = v.r * 2.1;
     }
     v.el = el; el.innerHTML = ''; el.appendChild(v.renderer.domElement); draw();
@@ -126,7 +135,7 @@
       B.meshes.forEach((m) => { m.g.setAttribute('uv', new THREE.BufferAttribute(boxUV(m.g.attributes.position.array, cell), 2));
         m.mesh = new THREE.Mesh(m.g, new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, flatShading: true })); m.mesh.userData.id = m.id; v.group.add(m.mesh);
         const eg = new THREE.EdgesGeometry(m.g, 30); m.edges = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: 0x1b2530, transparent: true, opacity: 0.35 })); v.group.add(m.edges); });
-      const c = box.getCenter(new THREE.Vector3()); v.group.children.forEach((o) => o.position.set(-c.x, -c.y, -c.z)); v.r = Math.max(s0.x, s0.y, s0.z) || 1; v.dist = v.r * 2.1; B.c = c; B.zTop = box.max.z - c.z;
+      const rf = robustFit(bodies.map((b) => b.tris), THREE), c = rf ? rf.c : box.getCenter(new THREE.Vector3()); if (rf) s0.copy(rf.s); v.group.children.forEach((o) => o.position.set(-c.x, -c.y, -c.z)); v.r = Math.max(s0.x, s0.y, s0.z) || 1; v.dist = v.r * 2.1; B.c = c; B.zTop = box.max.z - c.z;
       if (!v.pickBound) { v.pickBound = true; const cv = v.renderer.domElement; let d0 = null;
         const toModel = (e) => { const r = cv.getBoundingClientRect(), p = new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), rc = new THREE.Raycaster(); rc.setFromCamera(p, v.cam);
           const pl = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3(); if (!rc.ray.intersectPlane(pl, hit)) return null; return [hit.x + B.c.x, -hit.z + B.c.y]; };
