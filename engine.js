@@ -249,13 +249,44 @@
 
   /* print boundary: keep the triangles whose centre (top view) is inside the polygon. pts in model units */
   function inPoly(x, y, P) { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; }
+  /* cut the model along the boundary (seen from above): triangles inside stay, triangles on the line are cut, the rest go.
+     the boundary is split into triangles (ear clipping) so a concave outline is cut exactly too */
+  function earClip(P) { let pts = P.map((p) => [p[0], p[1]]); let A = 0; for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; A += a[0] * b[1] - b[0] * a[1]; } if (A < 0) pts = pts.reverse();
+    const idx = pts.map((_, i) => i), out = []; let guard = 0;
+    const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const inTri = (p, a, b, c) => cross(a, b, p) >= 0 && cross(b, c, p) >= 0 && cross(c, a, p) >= 0;
+    while (idx.length > 3 && guard++ < 10000) { let cut = false;
+      for (let k = 0; k < idx.length; k++) { const i0 = idx[(k + idx.length - 1) % idx.length], i1 = idx[k], i2 = idx[(k + 1) % idx.length], a = pts[i0], b = pts[i1], c = pts[i2];
+        if (cross(a, b, c) <= 0) continue; if (idx.some((j) => j !== i0 && j !== i1 && j !== i2 && inTri(pts[j], a, b, c))) continue;
+        out.push([a, b, c]); idx.splice(k, 1); cut = true; break; }
+      if (!cut) break; }
+    if (idx.length === 3) out.push(idx.map((i) => pts[i])); return out; }
+  function clipTri(T, C) { /* T: 3 points [x,y,z]; C: CCW triangle [x,y]; Sutherland-Hodgman */
+    let poly = T; for (let e = 0; e < 3 && poly.length; e++) { const a = C[e], b = C[(e + 1) % 3], side = (p) => (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]); const out = [];
+      for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length], sp = side(p), sq = side(q);
+        if (sp >= 0) out.push(p); if ((sp >= 0) !== (sq >= 0)) { const t = sp / (sp - sq); out.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t]); } }
+      poly = out; } return poly; }
   function crop(model, pts) {
-    const x0 = Math.min(...pts.map((p) => p[0])), x1 = Math.max(...pts.map((p) => p[0])), y0 = Math.min(...pts.map((p) => p[1])), y1 = Math.max(...pts.map((p) => p[1]));
-    const layers = model.layers.map((l) => { const t = l.tris, keep = [];
-      for (let i = 0; i < t.length; i += 9) { const cx = (t[i] + t[i + 3] + t[i + 6]) / 3, cy = (t[i + 1] + t[i + 4] + t[i + 7]) / 3;
-        if (cx < x0 || cx > x1 || cy < y0 || cy > y1 || !inPoly(cx, cy, pts)) continue; keep.push(i); }
-      const out = new Float32Array(keep.length * 9); keep.forEach((i, k) => out.set(t.subarray(i, i + 9), k * 9));
-      const nl = Object.assign({}, l, { tris: out, count: keep.length }); nl.vol = Math.abs(volume(out)); return nl; });
+    const pieces = earClip(pts).map((c) => ({ c, x0: Math.min(c[0][0], c[1][0], c[2][0]), x1: Math.max(c[0][0], c[1][0], c[2][0]), y0: Math.min(c[0][1], c[1][1], c[2][1]), y1: Math.max(c[0][1], c[1][1], c[2][1]) }));
+    const X0 = Math.min(...pts.map((p) => p[0])), X1 = Math.max(...pts.map((p) => p[0])), Y0 = Math.min(...pts.map((p) => p[1])), Y1 = Math.max(...pts.map((p) => p[1]));
+    const inT = (x, y, c) => { for (let e = 0; e < 3; e++) { const a = c[e], b = c[(e + 1) % 3]; if ((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) < 0) return false; } return true; };
+    const upArea = (t) => { let A = 0; for (let i = 0; i < t.length; i += 9) { const z = (t[i + 3] - t[i]) * (t[i + 7] - t[i + 1]) - (t[i + 4] - t[i + 1]) * (t[i + 6] - t[i]); if (z > 0) A += z; } return A; };
+    const layers = model.layers.map((l) => { const t = l.tris, out = []; let n = 0;
+      const push = (a, b, c) => { out.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]); n++; };
+      for (let i = 0; i < t.length; i += 9) {
+        const tx0 = Math.min(t[i], t[i + 3], t[i + 6]), tx1 = Math.max(t[i], t[i + 3], t[i + 6]), ty0 = Math.min(t[i + 1], t[i + 4], t[i + 7]), ty1 = Math.max(t[i + 1], t[i + 4], t[i + 7]);
+        if (tx1 < X0 || tx0 > X1 || ty1 < Y0 || ty0 > Y1) continue;
+        const T = [[t[i], t[i + 1], t[i + 2]], [t[i + 3], t[i + 4], t[i + 5]], [t[i + 6], t[i + 7], t[i + 8]]];
+        let whole = false;
+        for (const pc of pieces) { if (tx1 < pc.x0 || tx0 > pc.x1 || ty1 < pc.y0 || ty0 > pc.y1) continue;
+          if (inT(T[0][0], T[0][1], pc.c) && inT(T[1][0], T[1][1], pc.c) && inT(T[2][0], T[2][1], pc.c)) { push(T[0], T[1], T[2]); whole = true; break; } }
+        if (whole) continue;
+        for (const pc of pieces) { if (tx1 < pc.x0 || tx0 > pc.x1 || ty1 < pc.y0 || ty0 > pc.y1) continue;
+          const q = clipTri(T, pc.c); for (let k = 1; k + 1 < q.length; k++) push(q[0], q[k], q[k + 1]); }
+      }
+      const tris = new Float32Array(out), nl = Object.assign({}, l, { tris, count: n });
+      /* the cut leaves the pieces open, so the volume is scaled by how much of the layer's plan area is kept */
+      const A0 = upArea(t); nl.vol = A0 > 0 ? (l.vol || 0) * Math.min(1, upArea(tris) / A0) : 0; return nl; });
     return Object.assign({}, model, { layers, cropped: true });
   }
   /* a part of the model far from the rest (a leftover copy, a stray block): find the main cluster along x and y.
@@ -269,10 +300,16 @@
       let mn = Infinity, mx = -Infinity; keep.forEach((c) => { if (c[ax] < mn) mn = c[ax]; if (c[ax] > mx) mx = c[ax]; }); const span = mx - mn; if (!(span > 0)) continue;
       const NB = 200, h = new Array(NB).fill(0); keep.forEach((c) => { h[Math.min(NB - 1, Math.floor((c[ax] - mn) / span * NB))]++; });
       const runs = []; let r = null, gap = 0;
-      for (let b = 0; b < NB; b++) { if (h[b]) { if (r && gap >= 10) { runs.push(r); r = null; } if (!r) r = { a: b, b, n: 0 }; r.b = b; r.n += h[b]; gap = 0; } else gap++; }
+      for (let b = 0; b < NB; b++) { if (h[b]) { if (r && gap >= 3) { runs.push(r); r = null; } if (!r) r = { a: b, b, n: 0 }; r.b = b; r.n += h[b]; gap = 0; } else gap++; }
       if (r) runs.push(r); if (runs.length < 2) continue;
-      runs.sort((p, q) => q.n - p.n); const m = runs[0], lo = mn + m.a / NB * span, hi = mn + (m.b + 1) / NB * span;
-      runs.slice(1).forEach((q) => { const d = q.a > m.b ? (q.a - m.b) / NB * span : (m.a - q.b) / NB * span; far = Math.max(far, d); });
+      /* grow the biggest run over its neighbours; a neighbour stays outside only when the empty gap is at least half the size of what was kept (streets and courtyards are smaller gaps) */
+      let mi = 0; runs.forEach((q, i) => { if (q.n > runs[mi].n) mi = i; }); let L = mi, R = mi, grew = true;
+      while (grew) { grew = false; const len = runs[R].b - runs[L].a + 1;
+        if (L > 0 && runs[L].a - runs[L - 1].b - 1 < len * 0.5) { L--; grew = true; }
+        if (R < runs.length - 1 && runs[R + 1].a - runs[R].b - 1 < len * 0.5) { R++; grew = true; } }
+      if (L === 0 && R === runs.length - 1) continue;
+      const m = { a: runs[L].a, b: runs[R].b }, lo = mn + m.a / NB * span, hi = mn + (m.b + 1) / NB * span;
+      if (L > 0) far = Math.max(far, (m.a - runs[L - 1].b) / NB * span); if (R < runs.length - 1) far = Math.max(far, (runs[R + 1].a - m.b) / NB * span);
       keep = keep.filter((c) => c[ax] >= lo && c[ax] <= hi);
     }
     if (keep.length === C.length) return null;

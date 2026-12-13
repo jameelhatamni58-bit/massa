@@ -203,6 +203,7 @@ textarea{width:100%;font:inherit;border:1.5px solid #1B2530;border-radius:10px;p
 .btag{position:absolute;z-index:3;background:#1B2530;color:#fff;font-size:12px;font-weight:600;padding:3px 8px;border-radius:6px;pointer-events:none;white-space:nowrap}
 .brow:hover{background:#eef4fc}
 .btn.danger{background:#B3261E;border-color:#B3261E;color:#fff}
+.pvw{position:relative}.zbar{position:absolute;top:8px;inset-inline-end:8px;display:flex;flex-direction:column;gap:4px}.zbar button{width:36px;height:36px;border-radius:8px;border:1px solid #c9d1d9;background:#fff;font:600 18px/1 inherit;color:#1B2530;box-shadow:0 1px 3px #0002;cursor:pointer}.zbar button:focus-visible{outline:3px solid #7FB0E6}
 </style>
 </head>
 <body>
@@ -218,8 +219,8 @@ textarea{width:100%;font:inherit;border:1.5px solid #1B2530;border-radius:10px;p
 </div>
 <script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
-<script src="engine.js?v=25"></script>
-<script src="app3d.js?v=25"></script>
+<script src="engine.js?v=26"></script>
+<script src="app3d.js?v=26"></script>
 <script>
 {
 const DL0='2026-12-17';
@@ -502,7 +503,8 @@ function cropApply(pts){const a=S.a;if(!pts){a.model=a.model0;a.crop=null}else{c
  a.an=null;a.checked=false;a.shown=false;a.anErr=false;a.fix=null;a.cropUI=false;return true}
 function cropHTML(){const a=S.a,f=MASSAEngine.UNIT_MM[a.model0.units]||1;if(a.cl===undefined)a.cl=MASSAEngine.mainCluster(a.model0,a.sel);
  if(a.cropUI){const cm=a.cmode||'rect',sh=a.cshape||{pts:[],closed:false},ok=cm==='rect'?!!a.crect:sh.closed;
-  return `<div class="lbl">גבולות ההדפסה</div><div class="pv" id="pvc" style="height:250px"></div>
+  return `<div class="lbl">גבולות ההדפסה</div><div class="pvw"><div class="pv" id="pvc" style="height:300px"></div><div class="zbar" role="group" aria-label="תצוגת התכנית"><button data-zin="1" aria-label="הגדלה">+</button><button data-zout="1" aria-label="הקטנה">−</button><button data-zfit="1" aria-label="כל המודל" title="כל המודל">⤢</button></div></div>
+  <div class="sub" style="font-size:12px;margin:4px 0 0">${matchMedia('(pointer:fine)').matches?'גלגלת: הגדלה והקטנה · גרירה בלחצן ימני: הזזה':'שתי אצבעות: הגדלה, הקטנה והזזה'} · כהה יותר = גבוה יותר</div>
   <div class="chips" style="margin-top:6px"><button class="chip ${cm==='rect'?'on':''}" data-ctool="rect">מלבן</button><button class="chip ${cm==='poly'?'on':''}" data-ctool="poly">סימון בקווים</button></div>
   <div class="sub" style="font-size:13px;margin:2px 0 6px">${cm==='rect'?(a.crect?'מה שבתוך המלבן יודפס. אפשר לגרור מחדש.':'גררי מלבן על האזור שרוצים להדפיס.'):sh.closed?`האזור סגור · ${sh.pts.length} צלעות`:sh.pts.length?`${sh.pts.length} נקודות · הקישי על הנקודה הראשונה כדי לסגור`:'הקישי על הפינות של האזור, אחת אחרי השנייה.'}</div>
   ${cm==='poly'?`<div class="row2" style="margin-bottom:6px"><button class="btn sec sm" data-cundo="1" ${sh.pts.length?'':'disabled'}>ביטול נקודה אחרונה</button><button class="btn sec sm" data-creset="1" ${sh.pts.length?'':'disabled'}>התחלה מחדש</button></div>`:''}
@@ -705,7 +707,7 @@ function render(){window.__hideTip&&window.__hideTip();const _bd=document.queryS
  if(S.a.model&&S.scr==='a_preview'){const el=document.getElementById('pvb');if(el){try{const B=aBodies(),look={},ri=rectInfo(),ins=new Set(ri&&S.a.plotMode==='extract'?ri.inside.map(b=>b.id):[]);B.forEach(b=>{const L=lk(b.id);look[b.id]={hex:CK[L.c][2],tex:L.t}});M3.mountBodies(el,B,look,[...ins],()=>{},S.a.bkey,S.a.plotMode==='extract'?{top:true,mode:S.a.pmode2||'poly',shape:S.a.shape||{pts:[],closed:false},onShape:sh=>{S.a.shape=sh;render()},rect:S.a.rect||null,onRect:r=>{S.a.rect=r;render()}}:{})}catch(err){el.innerHTML='<div class="sub" style="padding:12px">התצוגה התלת-ממדית לא זמינה במכשיר הזה</div>'}}}
  if(S.a.model&&S.scr==='a_color'){const el=document.getElementById('pvb');if(el){try{const B=aBodies(),look={};B.forEach(b=>{const L=lk(b.id);look[b.id]={hex:CK[L.c][2],tex:L.t}});M3.mountBodies(el,B,look,B.length===1?[]:S.a.bsel,B.length===1?()=>{}:pickBody,S.a.bkey,{strong:S.a.bsel.length>0&&S.a.bsel.length<B.length,names:Object.fromEntries(B.map(b=>[b.id,b.name]))})}catch(err){el.innerHTML='<div class="sub" style="padding:12px">התצוגה התלת-ממדית לא זמינה במכשיר הזה</div>'}}}
  if(S.a.model0&&S.scr==='a_scale'&&S.a.cropUI){const el=document.getElementById('pvc');if(el){if(S.a.cropScroll){S.a.cropScroll=false;setTimeout(()=>el.scrollIntoView({block:'start'}),60)}try{const a=S.a,B=a.sel.filter(i=>a.model0.layers[i]&&a.model0.layers[i].tris.length).map(i=>({id:i,tris:a.model0.layers[i].tris})),look={};B.forEach(b=>{look[b.id]={hex:'#f5f5f2',tex:'smooth'}});
-  M3.mountBodies(el,B,look,[],()=>{},'crop'+a.sel.join(','),{top:true,fitAll:true,noEdges:true,mode:a.cmode||'rect',shape:a.cshape||{pts:[],closed:false},onShape:sh=>{a.cshape=sh;render()},rect:a.crect||null,onRect:r=>{a.crect=r;render()}})}catch(err){el.innerHTML='<div class="sub" style="padding:12px">התצוגה התלת-ממדית לא זמינה במכשיר הזה</div>'}}}
+  const ptsBox=P=>[Math.min(...P.map(q=>q[0])),Math.min(...P.map(q=>q[1])),Math.max(...P.map(q=>q[0])),Math.max(...P.map(q=>q[1]))];M3.mountBodies(el,B,look,[],()=>{},'crop'+a.sel.join(','),{top:true,fitAll:true,noEdges:true,plan:true,fit:a.crop?ptsBox(a.crop.pts):a.cl?a.cl.rect:null,mode:a.cmode||'rect',shape:a.cshape||{pts:[],closed:false},onShape:sh=>{a.cshape=sh;render()},rect:a.crect||null,onRect:r=>{a.crect=r;render()}})}catch(err){el.innerHTML='<div class="sub" style="padding:12px">התצוגה התלת-ממדית לא זמינה במכשיר הזה</div>'}}}
  if(S.a.model&&(S.scr==='a_layers'||S.scr==='a_check'||S.scr==='a_scale')){const el=document.getElementById('pv');if(el){let ov=null;if(S.scr==='a_scale'&&S.a.an){const P=cutPlan(S.a,S.a.scale);ov={f:MASSAEngine.UNIT_MM[S.a.model.units]||1,seg:cutSeg(S.a,P.ax),pts:[],key:'cut'+P.ax.join('x')}}if(S.scr==='a_check'&&S.a.an){const e=MASSAEngine.estimate(S.a.an,S.a.scale,S.a.mat);const fo=S.a.focus;ov={f:MASSAEngine.UNIT_MM[S.a.model.units]||1,seg:!fo||fo==='open'?S.a.an.topo.openSeg:null,pts:(!fo||fo==='thin')&&e.thin>=3&&e.thinShare>0.02?e.thinPts:[]}}try{M3.mount(el,S.a.model,S.a.sel,ov)}catch(err){el.innerHTML='<div class="sub" style="padding:12px">התצוגה התלת-ממדית לא זמינה במכשיר הזה</div>'}}}
 }
 
@@ -810,11 +812,13 @@ document.addEventListener('click',e=>{const t=e.target.closest('button,[data-par
  if(ds.file){const ext=ds.file.split('.').pop();Object.assign(S.a,{file:ds.file,size:ext==='rvt'?142e6:86e6,kind:EXT[ext],layersF:LAY.includes(ext),up:100,err:null,buf:null,src:null,checked:false,fix:null,model:null,an:null,server:false,parsing:false});render();return}
  if(ds.lay!==undefined||ds.layall!==undefined){const a=S.a,q=MASSAEngine.quick(a.model,a.sel,200,'PLA');a.prevQ={pr:Math.round(q.grams*PPG.PLA),h:q.hours};if(ds.layall!==undefined)a.sel=ds.layall==='1'?a.model.layers.map((_,i)=>i):[];else{const i=+ds.lay,k=a.sel.indexOf(i);k<0?a.sel.push(i):a.sel.splice(k,1);a.sel.sort((x,y)=>x-y)}a.an=null;a.checked=false;a.shown=false;a.anErr=false;a.fix=null;a.cl=undefined;render();return}
  if(ds.cropui!==undefined){const a=S.a;a.cropUI=ds.cropui==='1';if(a.cropUI){a.cropScroll=true;a.cmode=a.cmode||'rect';if(!a.crect&&!a.crop&&a.cl)a.crect=a.cl.rect.slice()}render();return}
+ if(ds.zin||ds.zout){M3.zoomBy(ds.zin?1/1.4:1.4);return}
+ if(ds.zfit){M3.fitTop();return}
  if(ds.ctool){S.a.cmode=ds.ctool;render();return}
  if(ds.cundo){const sh=S.a.cshape;if(sh){if(sh.closed)sh.closed=false;else sh.pts.pop()}render();return}
  if(ds.creset){S.a.cshape={pts:[],closed:false};render();return}
- if(ds.cropok){const a=S.a,r=a.crect,pts=(a.cmode||'rect')==='rect'?(r?[[r[0],r[1]],[r[2],r[1]],[r[2],r[3]],[r[0],r[3]]]:null):(a.cshape&&a.cshape.closed?a.cshape.pts:null);if(pts&&cropApply(pts))S.toast='מעכשיו מודפס רק האזור שסימנת';render();return}
- if(ds.cropauto){const r=S.a.cl.rect;if(cropApply([[r[0],r[1]],[r[2],r[1]],[r[2],r[3]],[r[0],r[3]]]))S.toast='החלק הרחוק לא יודפס';render();return}
+ if(ds.cropok){const a=S.a,r=a.crect,pts=(a.cmode||'rect')==='rect'?(r?[[r[0],r[1]],[r[2],r[1]],[r[2],r[3]],[r[0],r[3]]]:null):(a.cshape&&a.cshape.closed?a.cshape.pts:null);if(!pts)return;t.disabled=true;t.textContent='חותכים את המודל…';setTimeout(()=>{if(cropApply(pts))S.toast='מעכשיו מודפס רק האזור שסימנת';render()},30);return}
+ if(ds.cropauto){const r=S.a.cl.rect;t.disabled=true;t.textContent='מוציאים את החלק הרחוק…';setTimeout(()=>{if(cropApply([[r[0],r[1]],[r[2],r[1]],[r[2],r[3]],[r[0],r[3]]]))S.toast='החלק הרחוק לא יודפס';render()},30);return}
  if(ds.cropoff){cropApply(null);S.a.crect=null;S.a.cshape=null;S.toast='מודפס שוב כל המודל';render();return}
  if(ds.unit){const m=S.a.model;m.units=ds.unit;m.unitsManual=true;if(S.a.model0&&S.a.model0!==m){S.a.model0.units=ds.unit;S.a.model0.unitsManual=true}S.a.an=null;S.a.checked=false;S.a.shown=false;S.a.anErr=false;render();return}
  if(ds.layer){const L=S.a.layers,i=L.indexOf(ds.layer);i<0?L.push(ds.layer):L.splice(i,1);render();return}
