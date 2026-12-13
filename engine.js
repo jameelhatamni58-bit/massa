@@ -358,6 +358,42 @@
       const nl = Object.assign({}, l, { tris: out, count: k }); nl.vol = Math.abs(volume(out)); return nl; });
     return Object.assign({}, model, { layers }); }
 
+
+  /* the piece (or the whole cluster of touching pieces) under a picked triangle, so a student can delete a detail she did not notice.
+     pieces are triangles welded 1 mm apart. a very large layer is searched only around the picked point */
+  function piecesOf(t, faces, q) { const key = new Map(), vid = new Int32Array(faces.length * 3); let nv = 0;
+    for (let j = 0; j < faces.length; j++) { const i = faces[j]; for (let c = 0; c < 3; c++) { const o = i * 9 + c * 3, k = Math.round(t[o] / q) + ',' + Math.round(t[o + 1] / q) + ',' + Math.round(t[o + 2] / q); let v = key.get(k); if (v === undefined) { v = nv++; key.set(k, v); } vid[j * 3 + c] = v; } }
+    const p = new Int32Array(nv); for (let i = 0; i < nv; i++) p[i] = i; const fd = (x) => { while (p[x] !== x) { p[x] = p[p[x]]; x = p[x]; } return x; };
+    for (let j = 0; j < faces.length; j++) { const a = fd(vid[j * 3]); p[fd(vid[j * 3 + 1])] = a; p[fd(vid[j * 3 + 2])] = a; }
+    const C = new Map(), of = new Map(); for (let j = 0; j < faces.length; j++) { const r = fd(vid[j * 3]); let c = C.get(r); if (!c) { c = { faces: [], mn: [Infinity, Infinity, Infinity], mx: [-Infinity, -Infinity, -Infinity] }; C.set(r, c); } c.faces.push(faces[j]); of.set(faces[j], c);
+      const i = faces[j] * 9; for (let k = 0; k < 9; k++) { const v = t[i + k], ax = k % 3; if (v < c.mn[ax]) c.mn[ax] = v; if (v > c.mx[ax]) c.mx[ax] = v; } }
+    return { list: [...C.values()], of }; }
+  function pieceAt(model, li, face, group) {
+    const l = model.layers[li]; if (!l) return null; const t = l.tris, n = t.length / 9, f = UNIT_MM[model.units] || 1, q = 1 / f, tol = 20 / f;
+    model._pc = model._pc || {}; let P = model._pc[li];
+    if (!P || P.region) {
+      if (n <= 600000) { const all = new Int32Array(n); for (let i = 0; i < n; i++) all[i] = i; P = piecesOf(t, all, q); model._pc[li] = P; }
+      else { const i0 = face * 9, cx = (t[i0] + t[i0 + 3] + t[i0 + 6]) / 3, cy = (t[i0 + 1] + t[i0 + 4] + t[i0 + 7]) / 3, R = 30000 / f, near = [];
+        for (let i = 0; i < n; i++) { const x = (t[i * 9] + t[i * 9 + 3] + t[i * 9 + 6]) / 3, y = (t[i * 9 + 1] + t[i * 9 + 4] + t[i * 9 + 7]) / 3; if (Math.abs(x - cx) < R && Math.abs(y - cy) < R) near.push(i); }
+        P = piecesOf(t, Int32Array.from(near), q); P.region = true; } }
+    const c = P.of.get(face); if (!c) return null; let set = [c];
+    if (group) { const touch = (a, b) => [0, 1, 2].every((k) => a.mn[k] <= b.mx[k] + tol && b.mn[k] <= a.mx[k] + tol); const inS = new Set(set); let grew = true;
+      while (grew) { grew = false; for (const p of P.list) { if (inS.has(p)) continue; if (set.some((s) => touch(s, p))) { inS.add(p); set.push(p); grew = true; } } if (set.length > 5000) break; } }
+    const faces = []; set.forEach((p) => p.faces.forEach((x) => faces.push(x))); return { layer: li, faces, pieces: set.length }; }
+  /* triangles of a selection, as one array (for highlighting) */
+  function trisOf(model, sel) { let n = 0; sel.forEach((s) => { n += s.faces.length; }); const out = new Float32Array(n * 9); let k = 0;
+    sel.forEach((s) => { const t = model.layers[s.layer].tris; s.faces.forEach((i) => { out.set(t.subarray(i * 9, i * 9 + 9), k * 9); k++; }); }); return out; }
+  /* delete the selected triangles from a model (matched by their exact corners, so the same pick also works on the uncropped model).
+     returns the new model and what was removed, for undo */
+  function deleteSel(model, src, sel) { const keys = new Set(); const kOf = (t, i) => { let s = ''; for (let k = 0; k < 9; k++) s += t[i * 9 + k] + ','; return s; };
+    sel.forEach((x) => { const t = src.layers[x.layer].tris; x.faces.forEach((i) => keys.add(kOf(t, i))); });
+    const removed = {}; const layers = model.layers.map((l, li) => { const t = l.tris, n = t.length / 9, keep = [], gone = []; for (let i = 0; i < n; i++) (keys.has(kOf(t, i)) ? gone : keep).push(i); if (!gone.length) return l;
+      const out = new Float32Array(keep.length * 9); keep.forEach((i, k) => out.set(t.subarray(i * 9, i * 9 + 9), k * 9)); const rm = new Float32Array(gone.length * 9); gone.forEach((i, k) => rm.set(t.subarray(i * 9, i * 9 + 9), k * 9)); removed[li] = rm;
+      const nl = Object.assign({}, l, { tris: out, count: keep.length }); nl.vol = Math.abs(volume(out)); return nl; });
+    return { model: Object.assign({}, model, { layers, _pc: null }), removed }; }
+  function restore(model, removed) { const layers = model.layers.map((l, li) => { const r = removed[li]; if (!r) return l; const out = new Float32Array(l.tris.length + r.length); out.set(l.tris); out.set(r, l.tris.length);
+      const nl = Object.assign({}, l, { tris: out, count: out.length / 9 }); nl.vol = Math.abs(volume(out)); return nl; }); return Object.assign({}, model, { layers, _pc: null }); }
+
   /* ---------- public ---------- */
   const E = {
     FORMATS: { stl: 'STL', obj: 'OBJ', '3mf': '3MF', '3dm': 'Rhino', skp: 'SketchUp', rvt: 'Revit' },
@@ -402,7 +438,7 @@
       return { grams, hours: Math.max(0.5, Math.round((grams / GPH) * 2) / 2) };
     },
     bodies,
-    crop, mainCluster, floating, removeTris,
+    crop, mainCluster, floating, removeTris, pieceAt, trisOf, deleteSel, restore,
     UNIT_MM,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = E; else root.MASSAEngine = E;

@@ -94,6 +94,10 @@
   function fitView() { if (!V) return; if (V.top) { fitTop(V.fitRect); return; } V.tgt.set(0, 0, 0); V.dist = V.r * 2.1; V.rx = -0.55; V.ry = 0.75; draw(); }
   /* plan colours by height band: ground, low, middle, high, highest. clear steps read like a figure-ground plan */
   const PLAN = [[0.965, 0.968, 0.972], [0.78, 0.81, 0.85], [0.55, 0.6, 0.66], [0.33, 0.38, 0.45], [0.15, 0.19, 0.24]];
+  /* highlight of picked details (model units), drawn over the model in blue */
+  function setHL(tris) { const v = V; if (!v) return; const THREE = v.THREE; if (v.hl) { v.group.remove(v.hl); v.hl.geometry.dispose(); v.hl.material.dispose(); v.hl = null; }
+    if (tris && tris.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(tris, 3)); const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x1E62C0, side: THREE.DoubleSide, transparent: true, opacity: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthTest: true }));
+      if (v.offC) m.position.set(-v.offC.x, -v.offC.y, -v.offC.z); v.hl = m; v.group.add(m); } draw(); }
   const SHADES = [0xd9dee3, 0xbfc7cf, 0xe8e2d6, 0xc9d3c4, 0xd6cfe0, 0xcfd9de];
   /* mount the viewer into el; layers: model.layers; sel: indices; ov: {seg: Float32Array mm, pts: [[x,y,z]] mm, f: units->mm} */
   function mount(el, model, sel, ov) {
@@ -103,30 +107,42 @@
       v.key = key; if (B && B.rectObj) v.scene.remove(B.rectObj); if (B && B.polyObj) v.scene.remove(B.polyObj); B = null; v.top = false; while (v.group.children.length) { const o = v.group.children.pop(); o.geometry && o.geometry.dispose(); o.material && o.material.dispose(); }
       const box = new THREE.Box3();
       sel.forEach((i, n) => { const l = model.layers[i]; if (!l) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(l.tris, 3)); g.computeVertexNormals(); g.computeBoundingBox(); box.union(g.boundingBox);
-        const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: SHADES[n % SHADES.length], side: THREE.DoubleSide, flatShading: true })); v.group.add(m);
+        const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ color: SHADES[n % SHADES.length], side: THREE.DoubleSide, flatShading: true })); m.userData.layer = i; v.group.add(m);
         const eg = new THREE.EdgesGeometry(g, 30); if (eg.attributes.position.count < 400000) v.group.add(new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: 0x1b2530, transparent: true, opacity: 0.35 }))); else eg.dispose(); });
       if (ov && ov.f) { const k = 1 / ov.f;
         if (ov.seg && ov.seg.length) { const a = new Float32Array(ov.seg.length); for (let i = 0; i < a.length; i++) a[i] = ov.seg[i] * k; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3)); v.group.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xF26B38, linewidth: 2 }))); }
         if (ov.pts && ov.pts.length) { const a = new Float32Array(ov.pts.length * 3); ov.pts.forEach((p, i) => { a[i * 3] = p[0] * k; a[i * 3 + 1] = p[1] * k; a[i * 3 + 2] = p[2] * k; }); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3)); v.group.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xF26B38, size: 5, sizeAttenuation: false }))); } }
       if (box.isEmpty()) box.set(new THREE.Vector3(-1, -1, -1), new THREE.Vector3(1, 1, 1));
       const rf = robustFit(sel.map((i) => model.layers[i] && model.layers[i].tris).filter(Boolean), THREE), c = rf ? rf.c : box.getCenter(new THREE.Vector3()), s = rf ? rf.s : box.getSize(new THREE.Vector3()); v.group.position.set(0, 0, 0); v.group.children.forEach((o) => o.position.set(-c.x, -c.y, -c.z));
-      v.r = Math.max(s.x, s.y, s.z) || 1; v.dist = v.r * 2.1; v.tgt.set(0, 0, 0);
+      v.r = Math.max(s.x, s.y, s.z) || 1; v.dist = v.r * 2.1; v.tgt.set(0, 0, 0); v.offC = c.clone(); v.hl = null;
     }
+    v.pickCb = (ov && ov.onPick) || null; if (ov && ov.hl !== undefined) setHL(ov.hl);
+    if (!v.mPickBound) { v.mPickBound = true; const cv = v.renderer.domElement; let d0 = null;
+      cv.addEventListener('pointerdown', (e) => { d0 = [e.clientX, e.clientY]; });
+      cv.addEventListener('pointerup', (e) => { if (!v.pickCb || v.top || (B && v.key[0] === 'B') || !d0 || e.button !== 0 || v.multi || Math.hypot(e.clientX - d0[0], e.clientY - d0[1]) > 6) return;
+        const r = cv.getBoundingClientRect(), p = new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), rc = new THREE.Raycaster(); rc.setFromCamera(p, v.cam);
+        const hit = rc.intersectObjects(v.group.children.filter((o) => o.isMesh && o.userData.layer !== undefined), false)[0]; v.pickCb(hit ? { layer: hit.object.userData.layer, face: hit.faceIndex } : null); }); }
     v.el = el; el.innerHTML = ''; if (getComputedStyle(el).position === 'static') el.style.position = 'relative'; el.appendChild(v.renderer.domElement); if (!el.dataset.noz) el.appendChild(v.zb); draw();
   }
 
   /* ---------- bodies view: one mesh per body, own colour and texture, tap to pick ---------- */
   const TEXC = {};
+  /* surface looks close to what the slicer makes: rough and concrete are Fuzzy Skin (a bumpy surface in the model's own colour),
+     stone is PLA Marble (the colour with dark and light flecks). each returns a colour map (or null) and a bump map */
   function texCanvas(kind) {
-    if (TEXC[kind]) return TEXC[kind]; const THREE = window.THREE, n = 256, c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d');
-    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-    if (kind === 'rough') { g.fillStyle = '#dcdcdc'; g.fillRect(0, 0, n, n); for (let i = 0; i < 9000; i++) { const v = 90 + rnd() * 165 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(rnd() * n, rnd() * n, 2, 2); } }
-    if (kind === 'concrete') { g.fillStyle = '#cfcfcf'; g.fillRect(0, 0, n, n); for (let i = 0; i < 3000; i++) { const v = 150 + rnd() * 90 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(rnd() * n, rnd() * n, 3, 3); }
-      for (let i = 0; i < 160; i++) { g.fillStyle = 'rgba(40,40,40,.7)'; g.beginPath(); g.arc(rnd() * n, rnd() * n, 1 + rnd() * 3.5, 0, 7); g.fill(); }
-      g.strokeStyle = 'rgba(60,60,60,.5)'; g.lineWidth = 2; for (let y = 0; y <= n; y += 64) { g.beginPath(); g.moveTo(0, y); g.lineTo(n, y); g.stroke(); } }
-    if (kind === 'stone') { g.fillStyle = '#e8e4dc'; g.fillRect(0, 0, n, n); for (let i = 0; i < 40; i++) { { const v = 120 + rnd() * 70 | 0; g.fillStyle = `rgba(${v},${v - 4},${v - 10},.35)`; } g.beginPath(); g.arc(rnd() * n, rnd() * n, 8 + rnd() * 28, 0, 7); g.fill(); }
-      g.strokeStyle = 'rgba(30,30,30,.85)'; for (let i = 0; i < 14; i++) { g.lineWidth = 1 + rnd() * 2.5; g.beginPath(); let x = rnd() * n, y = rnd() * n; g.moveTo(x, y); for (let k = 0; k < 7; k++) { x += (rnd() - 0.5) * 70; y += (rnd() - 0.3) * 50; g.lineTo(x, y); } g.stroke(); } }
-    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; TEXC[kind] = t; return t;
+    if (TEXC[kind]) return TEXC[kind]; const THREE = window.THREE, n = 512;
+    const mk = (draw) => { const c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'); draw(g); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t; };
+    let seed = kind === 'stone' ? 11 : kind === 'concrete' ? 5 : 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const noise = (g, cells, lo, hi, sz) => { g.fillStyle = '#808080'; g.fillRect(0, 0, n, n); for (let i = 0; i < cells; i++) { const v = lo + rnd() * (hi - lo) | 0, w = sz[0] + rnd() * (sz[1] - sz[0]); g.fillStyle = `rgb(${v},${v},${v})`; g.beginPath(); g.arc(rnd() * n, rnd() * n, w, 0, 7); g.fill(); } };
+    let out;
+    if (kind === 'rough') out = { map: null, bump: mk((g) => noise(g, 26000, 40, 220, [0.8, 2.2])), bs: 1 };
+    else if (kind === 'concrete') out = {
+      map: mk((g) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, n, n); for (let i = 0; i < 9000; i++) { const v = 205 + rnd() * 50 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(rnd() * n, rnd() * n, 3, 3); } for (let i = 0; i < 260; i++) { g.fillStyle = 'rgba(70,70,70,.55)'; g.beginPath(); g.arc(rnd() * n, rnd() * n, 0.8 + rnd() * 2.2, 0, 7); g.fill(); } }),
+      bump: mk((g) => { noise(g, 14000, 70, 200, [1.2, 3.5]); for (let i = 0; i < 260; i++) { g.fillStyle = '#101010'; g.beginPath(); g.arc(rnd() * n, rnd() * n, 0.8 + rnd() * 2.2, 0, 7); g.fill(); } }), bs: 1.6 };
+    else out = {
+      map: mk((g) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, n, n); g.fillStyle = '#ececec'; for (let i = 0; i < 40; i++) { g.globalAlpha = 0.25; g.beginPath(); g.arc(rnd() * n, rnd() * n, 20 + rnd() * 50, 0, 7); g.fill(); } g.globalAlpha = 1; for (let i = 0; i < 2200; i++) { const r = rnd(), v = r < 0.6 ? 15 + rnd() * 50 | 0 : r < 0.88 ? 110 + rnd() * 60 | 0 : 250; g.fillStyle = `rgba(${v},${v},${v},${0.7 + rnd() * 0.3})`; g.beginPath(); g.ellipse(rnd() * n, rnd() * n, 1.2 + rnd() * 3.6, 0.8 + rnd() * 2.4, rnd() * 3, 0, 7); g.fill(); } }),
+      bump: mk((g) => noise(g, 9000, 95, 165, [1, 3])), bs: 0.6 };
+    TEXC[kind] = out; return out;
   }
   /* box-projected uvs, so a texture keeps the same size on every face */
   function boxUV(tris, cell) { const n = tris.length / 3, uv = new Float32Array(n * 2);
@@ -175,7 +191,7 @@
       v.key = 'B' + key; while (v.group.children.length) { const o = v.group.children.pop(); o.geometry && o.geometry.dispose(); o.material && o.material.dispose(); }
       const box = new THREE.Box3(); B = { key, meshes: [], onPick, hover: null };
       bodies.forEach((b) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(b.tris, 3)); g.computeVertexNormals(); g.computeBoundingBox(); box.union(g.boundingBox); B.meshes.push({ id: b.id, g }); });
-      const s0 = box.getSize(new THREE.Vector3()), cell = Math.max(s0.x, s0.y, s0.z) / 6 || 1;
+      const s0 = box.getSize(new THREE.Vector3()), cell = Math.max(s0.x, s0.y, s0.z) / 10 || 1;
       B.plan = !!opts.plan; let zl = 0, zh = 1;
       if (B.plan) { const zs = []; let tot = 0; B.meshes.forEach((m) => { tot += m.g.attributes.position.count; }); const st = Math.max(1, Math.floor(tot / 50000));
         B.meshes.forEach((m) => { const a = m.g.attributes.position.array; for (let i = 2; i < a.length; i += 3 * st) zs.push(a[i]); }); zs.sort((x, y) => x - y);
@@ -183,7 +199,7 @@
       B.meshes.forEach((m) => { m.g.setAttribute('uv', new THREE.BufferAttribute(boxUV(m.g.attributes.position.array, cell), 2));
         if (B.plan) { const a = m.g.attributes.position.array, col = new Float32Array(a.length); for (let i = 0; i < a.length; i += 9) { const z = Math.max(a[i + 2], a[i + 5], a[i + 8]), t = Math.max(0, Math.min(1, (z - zl) / (zh - zl))), band = t < 0.06 ? 0 : t < 0.22 ? 1 : t < 0.45 ? 2 : t < 0.7 ? 3 : 4, C = PLAN[band];
             for (let j = 0; j < 9; j += 3) { col[i + j] = C[0]; col[i + j + 1] = C[1]; col[i + j + 2] = C[2]; } } m.g.setAttribute('color', new THREE.BufferAttribute(col, 3)); }
-        m.mesh = new THREE.Mesh(m.g, B.plan ? new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }) : new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, flatShading: true })); m.mesh.userData.id = m.id; v.group.add(m.mesh);
+        m.mesh = new THREE.Mesh(m.g, B.plan ? new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }) : new THREE.MeshPhongMaterial({ side: THREE.DoubleSide, flatShading: true, shininess: 6, specular: 0x161616 })); m.mesh.userData.id = m.id; v.group.add(m.mesh);
         if (!opts.noEdges) { const eg = new THREE.EdgesGeometry(m.g, 30); m.edges = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: 0x1b2530, transparent: true, opacity: 0.35 })); v.group.add(m.edges); } });
       const rf = opts.fitAll ? null : robustFit(bodies.map((b) => b.tris), THREE), c = rf ? rf.c : box.getCenter(new THREE.Vector3()); if (rf) s0.copy(rf.s); v.group.children.forEach((o) => o.position.set(-c.x, -c.y, -c.z)); v.r = Math.max(s0.x, s0.y, s0.z) || 1; v.dist = v.r * 2.1; v.tgt.set(0, 0, 0); B.c = c; B.zTop = box.max.z - c.z;
       const bc = box.getCenter(new THREE.Vector3()), bs = box.getSize(new THREE.Vector3()); B.ext = rf ? { cx: 0, cz: 0, w: rf.s.x, d: rf.s.y } : { cx: bc.x - c.x, cz: -(bc.y - c.y), w: bs.x, d: bs.y }; B.fitPending = true;
@@ -215,7 +231,7 @@
   /* colours, selection and hover for the bodies view */
   function applyLook() { if (!B) return; const lift = (V.r || 1) * 0.02;
     B.meshes.forEach((m) => { const L = B.look[m.id] || {}, mat = m.mesh.material, on = B.sel.has(m.id), hv = B.hover === m.id;
-      if (B.plan) { mat.color.set('#ffffff'); return; } mat.color.set(L.hex || '#f5f5f2'); const tx = L.tex && L.tex !== 'smooth' ? texCanvas(L.tex) : null; if (mat.map !== tx) { mat.map = tx; mat.needsUpdate = true; }
+      if (B.plan) { mat.color.set('#ffffff'); return; } mat.color.set(L.hex || '#f5f5f2'); const tx = L.tex && L.tex !== 'smooth' ? texCanvas(L.tex) : null, mp = tx ? tx.map : null, bp = tx ? tx.bump : null; if (mat.map !== mp || mat.bumpMap !== bp) { mat.map = mp; mat.bumpMap = bp; mat.bumpScale = tx ? tx.bs * 2.5 : 1; mat.needsUpdate = true; }
       if (B.outline) { mat.emissive.set(hv ? 0x0d2a52 : 0x000000); if (m.edges) { m.edges.material.color.set(hv || on ? 0x1E62C0 : 0x1b2530); m.edges.material.opacity = hv || on ? 1 : B.sel.size ? 0.18 : 0.35; } }
       else { mat.emissive.set(hv ? 0x1d4f91 : on ? (B.strong ? 0x7a3000 : 0x2e1200) : 0x000000);
       if (m.edges) { m.edges.material.color.set(hv ? 0x1E62C0 : on ? 0xD35400 : 0x1b2530); m.edges.material.opacity = hv || on ? 1 : 0.35; } }
