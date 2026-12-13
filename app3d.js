@@ -54,7 +54,7 @@
   /* mount the viewer into el; layers: model.layers; sel: indices; ov: {seg: Float32Array mm, pts: [[x,y,z]] mm, f: units->mm} */
   function mount(el, model, sel, ov) {
     if (!el || !window.THREE) return; const v = ensure(), THREE = v.THREE;
-    const key = model.layers.length + '|' + sel.join(',') + '|' + (ov ? (ov.key || '') + ov.f + ':' + (ov.seg ? ov.seg.length : 0) + ':' + (ov.pts ? ov.pts.length : 0) : '-');
+    const key = model.layers.length + '|' + (model.cropK || '') + '|' + sel.join(',') + '|' + (ov ? (ov.key || '') + ov.f + ':' + (ov.seg ? ov.seg.length : 0) + ':' + (ov.pts ? ov.pts.length : 0) : '-');
     if (key !== v.key) {
       v.key = key; if (B && B.rectObj) v.scene.remove(B.rectObj); if (B && B.polyObj) v.scene.remove(B.polyObj); B = null; v.top = false; while (v.group.children.length) { const o = v.group.children.pop(); o.geometry && o.geometry.dispose(); o.material && o.material.dispose(); }
       const box = new THREE.Box3();
@@ -134,8 +134,8 @@
       const s0 = box.getSize(new THREE.Vector3()), cell = Math.max(s0.x, s0.y, s0.z) / 6 || 1;
       B.meshes.forEach((m) => { m.g.setAttribute('uv', new THREE.BufferAttribute(boxUV(m.g.attributes.position.array, cell), 2));
         m.mesh = new THREE.Mesh(m.g, new THREE.MeshLambertMaterial({ side: THREE.DoubleSide, flatShading: true })); m.mesh.userData.id = m.id; v.group.add(m.mesh);
-        const eg = new THREE.EdgesGeometry(m.g, 30); m.edges = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: 0x1b2530, transparent: true, opacity: 0.35 })); v.group.add(m.edges); });
-      const rf = robustFit(bodies.map((b) => b.tris), THREE), c = rf ? rf.c : box.getCenter(new THREE.Vector3()); if (rf) s0.copy(rf.s); v.group.children.forEach((o) => o.position.set(-c.x, -c.y, -c.z)); v.r = Math.max(s0.x, s0.y, s0.z) || 1; v.dist = v.r * 2.1; B.c = c; B.zTop = box.max.z - c.z;
+        if (!opts.noEdges) { const eg = new THREE.EdgesGeometry(m.g, 30); m.edges = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: 0x1b2530, transparent: true, opacity: 0.35 })); v.group.add(m.edges); } });
+      const rf = opts.fitAll ? null : robustFit(bodies.map((b) => b.tris), THREE), c = rf ? rf.c : box.getCenter(new THREE.Vector3()); if (rf) s0.copy(rf.s); v.group.children.forEach((o) => o.position.set(-c.x, -c.y, -c.z)); v.r = Math.max(s0.x, s0.y, s0.z) || 1; v.dist = v.r * 2.1; B.c = c; B.zTop = box.max.z - c.z;
       if (!v.pickBound) { v.pickBound = true; const cv = v.renderer.domElement; let d0 = null;
         const toModel = (e) => { const r = cv.getBoundingClientRect(), p = new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), rc = new THREE.Raycaster(); rc.setFromCamera(p, v.cam);
           const pl = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3(); if (!rc.ray.intersectPlane(pl, hit)) return null; return [hit.x + B.c.x, -hit.z + B.c.y]; };
@@ -165,8 +165,8 @@
     B.meshes.forEach((m) => { const L = B.look[m.id] || {}, mat = m.mesh.material, on = B.sel.has(m.id), hv = B.hover === m.id;
       mat.color.set(L.hex || '#f5f5f2'); const tx = L.tex && L.tex !== 'smooth' ? texCanvas(L.tex) : null; if (mat.map !== tx) { mat.map = tx; mat.needsUpdate = true; }
       mat.emissive.set(hv ? 0x1d4f91 : on ? (B.strong ? 0x7a3000 : 0x2e1200) : 0x000000);
-      m.edges.material.color.set(hv ? 0x1E62C0 : on ? 0xD35400 : 0x1b2530); m.edges.material.opacity = hv || on ? 1 : 0.35;
-      const z = (B.base[m.id] || 0) + (hv ? lift : 0); m.mesh.position.z = z; m.edges.position.z = z; });
+      if (m.edges) { m.edges.material.color.set(hv ? 0x1E62C0 : on ? 0xD35400 : 0x1b2530); m.edges.material.opacity = hv || on ? 1 : 0.35; }
+      const z = (B.base[m.id] || 0) + (hv ? lift : 0); m.mesh.position.z = z; if (m.edges) m.edges.position.z = z; });
     draw(); }
   function hoverBody(id, px, py) { if (!B) return; B.hover = id === undefined ? null : id; applyLook();
     if (!B.tag) return; if (B.hover === null || !B.names[B.hover]) { B.tag.style.display = 'none'; return; }

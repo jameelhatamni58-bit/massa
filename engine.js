@@ -246,6 +246,41 @@
     const q = [s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0]], v = (d[0] * q[0] + d[1] * q[1] + d[2] * q[2]) * inv; if (v < 0 || u + v > 1) return -1;
     return (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) * inv; }
 
+
+  /* print boundary: keep the triangles whose centre (top view) is inside the polygon. pts in model units */
+  function inPoly(x, y, P) { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const a = P[i], b = P[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; }
+  function crop(model, pts) {
+    const x0 = Math.min(...pts.map((p) => p[0])), x1 = Math.max(...pts.map((p) => p[0])), y0 = Math.min(...pts.map((p) => p[1])), y1 = Math.max(...pts.map((p) => p[1]));
+    const layers = model.layers.map((l) => { const t = l.tris, keep = [];
+      for (let i = 0; i < t.length; i += 9) { const cx = (t[i] + t[i + 3] + t[i + 6]) / 3, cy = (t[i + 1] + t[i + 4] + t[i + 7]) / 3;
+        if (cx < x0 || cx > x1 || cy < y0 || cy > y1 || !inPoly(cx, cy, pts)) continue; keep.push(i); }
+      const out = new Float32Array(keep.length * 9); keep.forEach((i, k) => out.set(t.subarray(i, i + 9), k * 9));
+      const nl = Object.assign({}, l, { tris: out, count: keep.length }); nl.vol = Math.abs(volume(out)); return nl; });
+    return Object.assign({}, model, { layers, cropped: true });
+  }
+  /* a part of the model far from the rest (a leftover copy, a stray block): find the main cluster along x and y.
+     returns the box of the main cluster and how far the rest is, or null when the model is one piece */
+  function mainCluster(model, sel) {
+    const ls = model.layers.filter((_, i) => sel.includes(i)); let n = 0; ls.forEach((l) => { n += l.tris.length / 9; }); if (!n) return null;
+    const step = Math.max(1, Math.floor(n / 200000)), C = []; let k = 0;
+    ls.forEach((l) => { const t = l.tris; for (let i = 0; i < t.length; i += 9) { if ((k++ % step) === 0) C.push([(t[i] + t[i + 3] + t[i + 6]) / 3, (t[i + 1] + t[i + 4] + t[i + 7]) / 3]); } });
+    let keep = C, far = 0;
+    for (const ax of [0, 1]) {
+      let mn = Infinity, mx = -Infinity; keep.forEach((c) => { if (c[ax] < mn) mn = c[ax]; if (c[ax] > mx) mx = c[ax]; }); const span = mx - mn; if (!(span > 0)) continue;
+      const NB = 200, h = new Array(NB).fill(0); keep.forEach((c) => { h[Math.min(NB - 1, Math.floor((c[ax] - mn) / span * NB))]++; });
+      const runs = []; let r = null, gap = 0;
+      for (let b = 0; b < NB; b++) { if (h[b]) { if (r && gap >= 10) { runs.push(r); r = null; } if (!r) r = { a: b, b, n: 0 }; r.b = b; r.n += h[b]; gap = 0; } else gap++; }
+      if (r) runs.push(r); if (runs.length < 2) continue;
+      runs.sort((p, q) => q.n - p.n); const m = runs[0], lo = mn + m.a / NB * span, hi = mn + (m.b + 1) / NB * span;
+      runs.slice(1).forEach((q) => { const d = q.a > m.b ? (q.a - m.b) / NB * span : (m.a - q.b) / NB * span; far = Math.max(far, d); });
+      keep = keep.filter((c) => c[ax] >= lo && c[ax] <= hi);
+    }
+    if (keep.length === C.length) return null;
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; keep.forEach((c) => { x0 = Math.min(x0, c[0]); x1 = Math.max(x1, c[0]); y0 = Math.min(y0, c[1]); y1 = Math.max(y1, c[1]); });
+    const px = (x1 - x0) * 0.02 + 1e-9, py = (y1 - y0) * 0.02 + 1e-9;
+    return { rect: [x0 - px, y0 - py, x1 + px, y1 + py], share: 1 - keep.length / C.length, far };
+  }
+
   /* ---------- public ---------- */
   const E = {
     FORMATS: { stl: 'STL', obj: 'OBJ', '3mf': '3MF', '3dm': 'Rhino', skp: 'SketchUp', rvt: 'Revit' },
@@ -285,6 +320,7 @@
       return { grams, hours: Math.max(0.5, Math.round((grams / GPH) * 2) / 2) };
     },
     bodies,
+    crop, mainCluster,
     UNIT_MM,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = E; else root.MASSAEngine = E;

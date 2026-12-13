@@ -463,7 +463,7 @@ function issues(){const a=S.a,an=a.an,e=MASSAEngine.estimate(an,a.scale,a.mat),L
 function parseModel(){const a=S.a,ext=(a.file.split('.').pop()||'').toLowerCase();
  if(MASSAEngine.SERVER.includes(ext)){a.server=true;a.layersF=true;render();return}
  a.parsing=true;render();
- M3.load(a.file,a.buf).then(m=>{a.model=m;a.sel=m.layers.map((l,i)=>l.visible?i:-1).filter(i=>i>=0);if(!a.sel.length)a.sel=m.layers.map((_,i)=>i);a.layersF=m.layers.length>1;
+ M3.load(a.file,a.buf).then(m=>{a.model=m;a.model0=m;a.crop=null;a.cl=undefined;a.cropUI=false;a.crect=null;a.cshape=null;a.sel=m.layers.map((l,i)=>l.visible?i:-1).filter(i=>i>=0);if(!a.sel.length)a.sel=m.layers.map((_,i)=>i);a.layersF=m.layers.length>1;
   if(a.resume){const r=a.resume,names=r.names||[];if(names.length){a.sel=m.layers.map((l,i)=>names.includes(l.name)?i:-1).filter(i=>i>=0);m.layers.forEach(l=>{l.isNew=!names.includes(l.name)});if(!a.sel.length)a.sel=m.layers.map((_,i)=>i);a.layersF=m.layers.some(l=>l.isNew)}a.scale=r.scale||200;a.scaleSet=!!r.scaleSet;S.orders=S.orders.filter(o=>o.id!==r.id);a.resume=null}a.an=null;a.prevQ=null;a.parsing=false;render()})
  .catch(e=>{a.parsing=false;a.model=null;const c=e&&e.message;a.err=c==='nomesh'?{t:'במודל אין רשתות תצוגה',m:'הקובץ נשמר בלי רשתות תצוגה, ולכן אי אפשר לקרוא את הצורות. ב-Rhino: מעבר לתצוגת Shaded ושמירה מחדש, או ייצוא ל-STL.'}:c==='lib'?{t:'באב הטיפוס הזה אי אפשר לקרוא קובצי Rhino',m:'רכיב הקריאה של Rhino לא נטען בתוך התצוגה של Claude. בינתיים אפשר לייצא מ-Rhino ל-OBJ או 3MF ולהעלות. באפליקציה האמיתית קובצי Rhino ייקראו ישירות.'}:c==='blocks'?{t:'המודל בנוי מבלוקים שלא נקראו',m:'ב-Rhino: ExplodeBlock על הבלוקים ושמירה מחדש, או ייצוא ל-OBJ או 3MF.'}:{t:'לא הצלחנו לקרוא את המודל שבקובץ',m:'ייתכן שהקובץ פגום או נשמר בגרסה שלא נתמכת. כדאי לייצא שוב ל-STL, OBJ או 3MF.'};render()})}
 function runAnalysis(){const a=S.a;if(a.anRun)return;a.anRun=true;
@@ -495,6 +495,23 @@ function cutPlan(a,sc){const e=MASSAEngine.estimate(a.an,sc,a.mat),B=240,n=e.siz
  return {e,ax,parts:ax[0]*ax[1]*ax[2],note}}
 function cutSeg(a,ax){const bb=a.an.bb,out=[];if(ax[0]*ax[1]*ax[2]>200)return new Float32Array(0);for(let k=0;k<3;k++){const o=[0,1,2].filter(x=>x!==k);for(let c=1;c<ax[k];c++){const p=bb.mn[k]+bb.size[k]*c/ax[k],q=[[bb.mn[o[0]],bb.mn[o[1]]],[bb.mx[o[0]],bb.mn[o[1]]],[bb.mx[o[0]],bb.mx[o[1]]],[bb.mn[o[0]],bb.mx[o[1]]]];
  for(let i=0;i<4;i++){const A=q[i],Bq=q[(i+1)%4],P=[0,0,0],Q=[0,0,0];P[k]=Q[k]=p;P[o[0]]=A[0];P[o[1]]=A[1];Q[o[0]]=Bq[0];Q[o[1]]=Bq[1];out.push(...P,...Q)}}}return new Float32Array(out)}
+
+/* print boundary: print only part of the model (a leftover far away, or just the area of the project) */
+const lenTxt=mm=>mm>=1000?`${fmtN(Math.round(mm/1000))} מ׳`:`${fmtN(Math.round(mm/10))} ס״מ`;
+function cropApply(pts){const a=S.a;if(!pts){a.model=a.model0;a.crop=null}else{const m=MASSAEngine.crop(a.model0,pts);if(!a.sel.some(i=>m.layers[i]&&m.layers[i].tris.length)){S.toast='אין חלק מהמודל בתוך הגבולות שסומנו';return false}a.cropK=(a.cropK||0)+1;m.cropK=a.cropK;a.model=m;a.crop={pts}}
+ a.an=null;a.checked=false;a.shown=false;a.anErr=false;a.fix=null;a.cropUI=false;return true}
+function cropHTML(){const a=S.a,f=MASSAEngine.UNIT_MM[a.model0.units]||1;if(a.cl===undefined)a.cl=MASSAEngine.mainCluster(a.model0,a.sel);
+ if(a.cropUI){const cm=a.cmode||'rect',sh=a.cshape||{pts:[],closed:false},ok=cm==='rect'?!!a.crect:sh.closed;
+  return `<div class="lbl">גבולות ההדפסה</div><div class="pv" id="pvc" style="height:250px"></div>
+  <div class="chips" style="margin-top:6px"><button class="chip ${cm==='rect'?'on':''}" data-ctool="rect">מלבן</button><button class="chip ${cm==='poly'?'on':''}" data-ctool="poly">סימון בקווים</button></div>
+  <div class="sub" style="font-size:13px;margin:2px 0 6px">${cm==='rect'?(a.crect?'מה שבתוך המלבן יודפס. אפשר לגרור מחדש.':'גררי מלבן על האזור שרוצים להדפיס.'):sh.closed?`האזור סגור · ${sh.pts.length} צלעות`:sh.pts.length?`${sh.pts.length} נקודות · הקישי על הנקודה הראשונה כדי לסגור`:'הקישי על הפינות של האזור, אחת אחרי השנייה.'}</div>
+  ${cm==='poly'?`<div class="row2" style="margin-bottom:6px"><button class="btn sec sm" data-cundo="1" ${sh.pts.length?'':'disabled'}>ביטול נקודה אחרונה</button><button class="btn sec sm" data-creset="1" ${sh.pts.length?'':'disabled'}>התחלה מחדש</button></div>`:''}
+  <div class="row2"><button class="btn sec" data-cropui="0">ביטול</button><button class="btn" data-cropok="1" ${ok?'':'disabled'}>הדפסת האזור הזה</button></div>`}
+ let h='';
+ if(!a.crop&&a.cl)h+=`<div class="banner" role="status">חלק קטן מהמודל נמצא כ-${lenTxt(a.cl.far*f)} משאר המודל, ולכן הוא נמדד גדול כל כך. <button class="lnk" data-cropauto="1">להדפיס בלי החלק הרחוק</button></div>`;
+ h+=a.crop?`<div class="lbl">גבולות ההדפסה</div><div class="sub" style="margin:0 0 6px">מודפס רק האזור שסימנת</div><div class="row2" style="margin-bottom:8px"><button class="btn sec sm" data-cropui="1">שינוי הגבולות</button><button class="btn sec sm" data-cropoff="1">חזרה לכל המודל</button></div>`
+  :`<button class="lnk" data-cropui="1" style="padding:6px 0">להדפיס רק חלק מהמודל? סימון גבולות</button>`;
+ return h}
 function scaleReal(){const a=S.a;if(!a.an)return a.anErr?{prog:[2,8],title:'קנה מידה וחלוקה',body:'<div class="banner" role="alert">לא הצלחנו לחשב את מידות המודל. כדאי לייצא אותו שוב ל-STL ולהעלות.</div>',foot:'<button class="btn sec" data-go="a_upload">העלאת קובץ אחר</button>'}:waitView([2,8],'קנה מידה וחלוקה','מחשבים את מידות המודל…');
  const CH=[50,100,200,250,500],thinAt=sc=>{const x=MASSAEngine.estimate(a.an,sc,a.mat);return x.thin>=3&&x.thinShare>0.02},P=cutPlan(a,a.scale),e=P.e,n=P.parts,big=Math.max(...e.size)>2000||P.parts>500;
  const custom=!CH.includes(a.scale)&&a.scale!==1;
@@ -504,7 +521,7 @@ function scaleReal(){const a=S.a;if(!a.an)return a.anErr?{prog:[2,8],title:'קנ
  <div class="field" style="min-height:44px;margin:4px 0 2px"><span style="color:#5b6673">קנה מידה אחר</span><span dir="ltr" style="margin-inline-start:auto;display:flex;align-items:center;gap:2px">1:<input id="cscale" inputmode="numeric" aria-label="קנה מידה אחר" value="${custom?a.scale:''}" placeholder="20" style="width:70px;text-align:left"></span></div>${a.scErr?`<div class="sub" style="color:#a63d14;margin:0">${a.scErr}</div>`:''}
  <button class="opt ${a.scale===1?'on':''}" data-filesize="1" style="margin-top:8px"><span style="display:flex;gap:10px;align-items:center"><i class="cb ${a.scale===1?'on':''}" aria-hidden="true">${a.scale===1?'✓':''}</i><span>להדפיס את המודל באותו גודל שיש בקובץ<small>${dims(MASSAEngine.estimate(a.an,1,a.mat).size.map(v=>v/10),'ס״מ')}</small></span></span></button>
  ${a.scale===1&&(big||n>500)?`<div class="banner" role="alert">בגודל הקובץ המודל ייצא ${realDims(a.an.size)}, וזה לא ניתן להדפסה. כדאי לבחור קנה מידה</div>`:''}
- <div class="pv" id="pv" style="height:160px"></div>
+ ${cropHTML()}${a.cropUI?'':'<div class="pv" id="pv" style="height:160px"></div>'}
  <div class="est" role="status"><b>${scaleTxt(a.scale)}</b> · ${dims(e.size.map(v=>v/10),'ס״מ')} · ${n>500?'גדול מדי להדפסה בגודל הזה':`${fmtN(n)} ${n>1?'חלקים':'חלק'} · כ-${fmtN(e.grams)} גרם · כ-${fmtN(e.hours)} שעות · כ-${fmtN(e.grams*PPG[a.mat])} ₪`}</div>
  ${n>8&&n<=500?`<div class="banner">המודל יחולק ל-${n} חלקים. כדאי לבדוק שזה מה שהתכוונת</div>`:''}${thinAt(a.scale)?`<div class="banner">ב-${scaleTxt(a.scale)} יש קירות דקים מ-1 מ״מ (הדק ביותר ${e.minWall.toFixed(1)} מ״מ)</div>`:''}
  <div class="lbl">כיוון החיתוך</div><div class="chips" style="margin-top:0">${[['auto','אוטומטי'],['x','לרוחב'],['y','לאורך'],['z','לפי גובה']].map(([k,t])=>`<button class="chip ${(a.cut||'auto')===k?'on':''}" data-cut="${k}">${t}</button>`).join('')}</div>${P.note?`<div class="sub" style="margin:0">${P.note}</div>`:''}
@@ -532,7 +549,7 @@ const COLS=[['white','לבן','#F5F5F2','ניטרליים'],['beige',"בז'",'#D
 const CK=Object.fromEntries(COLS.map(c=>[c[0],c])),MAXC=4;
 const TX={smooth:['חלק',0,'גימור רגיל של ההדפסה'],rough:['מחוספס',10,'מרקם דק, כמו טיח'],concrete:['בטון',15,'מרקם עם נקבוביות'],stone:['אבן',25,'מראה של אבן טבעית']};
 function aBodies(){const a=S.a;let k,mk;
- if(a.model){k='m'+a.sel.join(',')+'|'+a.model.layers.length;mk=()=>MASSAEngine.bodies(a.model,a.sel)}
+ if(a.model){k='m'+a.sel.join(',')+'|'+a.model.layers.length+'|'+(a.model.cropK||0);mk=()=>MASSAEngine.bodies(a.model,a.sel)}
  else{const ps=aParts();k='p'+ps.join('');mk=()=>ps.map((p,i)=>({id:i,layer:0,layerName:'חלקים',name:'חלק '+p,n:1}))}
  if(a.bkey!==k){a.bodies=mk();a.bkey=k;a.look={};a.bsel=a.bodies.map(b=>b.id);a.bsrc='all'}return a.bodies}
 const lk=id=>Object.assign({c:'white',t:'smooth'},S.a.look[id]||{});
@@ -670,7 +687,7 @@ path:()=>{const i=stationIdx(S.path),nx=STATIONS[i+1],pr=nx?Math.round((S.path-S
 const JUMPS=[['home','בית'],['a_upload','תהליך א\''],['b_lib','תהליך ב\''],['orders','ההזמנות שלי'],['path','המועדון'],['menu','תפריט']];
 const STW=['','גרוע','לא טוב','בסדר','טוב','מצוין'];
 const PA={a_upload:1,a_layers:2,a_scale:3,a_check:4,a_color:5,a_date:6,a_preview:7,a_pay:8,a_bit:8};
-function render(){window.__hideTip&&window.__hideTip();const sc=SC[S.scr]();if(PA[S.scr]&&sc.prog)sc.prog=[PA[S.scr],8];if(S.a.fromReview&&PA[S.scr]&&PA[S.scr]<8&&sc.foot)sc.foot+=`<button class="btn sec" data-go="a_pay" style="margin-top:8px">חזרה לסיכום</button>`;if(S.scr==='a_pay')S.a.fromReview=false;document.getElementById('screen').innerHTML=shell(sc);
+function render(){window.__hideTip&&window.__hideTip();const _bd=document.querySelector('#screen .body'),_top=_bd&&S._lastScr===S.scr?_bd.scrollTop:0;const sc=SC[S.scr]();if(PA[S.scr]&&sc.prog)sc.prog=[PA[S.scr],8];if(S.a.fromReview&&PA[S.scr]&&PA[S.scr]<8&&sc.foot)sc.foot+=`<button class="btn sec" data-go="a_pay" style="margin-top:8px">חזרה לסיכום</button>`;if(S.scr==='a_pay')S.a.fromReview=false;document.getElementById('screen').innerHTML=shell(sc);{const bd=document.querySelector('#screen .body');if(bd&&_top)bd.scrollTop=_top;S._lastScr=S.scr}
  document.getElementById('jumps').innerHTML=JUMPS.map(j=>`<button class="${S.scr===j[0]?'on':''}" data-jump="${j[0]}">${j[1]}</button>`).join('');
  const sd=sc.side||['','',''];document.getElementById('side').innerHTML=`<span class="tag">${S.scr.startsWith('a_')?'תהליך א׳ · העלאת קובץ':S.scr.startsWith('b_')?'תהליך ב׳ · ספריית אתרים':S.scr.startsWith('p_')?'הזמנה שנייה · מגרש שמור':'מסך'}</span><h3>${sd[0]}</h3><p>${sd[1]}</p><p class="req">${sd[2]}</p>`;
  clearInterval(S.timer);
@@ -687,6 +704,8 @@ function render(){window.__hideTip&&window.__hideTip();const sc=SC[S.scr]();if(P
  if(S.a.model&&S.scr==='a_pay'){const el=document.getElementById('pvb');if(el){try{const B=aBodies(),look={};B.forEach(b=>{const L=lk(b.id);look[b.id]={hex:CK[L.c][2],tex:L.t}});M3.mountBodies(el,B,look,[],()=>{},S.a.bkey,{})}catch(err){el.innerHTML=''}}}
  if(S.a.model&&S.scr==='a_preview'){const el=document.getElementById('pvb');if(el){try{const B=aBodies(),look={},ri=rectInfo(),ins=new Set(ri&&S.a.plotMode==='extract'?ri.inside.map(b=>b.id):[]);B.forEach(b=>{const L=lk(b.id);look[b.id]={hex:CK[L.c][2],tex:L.t}});M3.mountBodies(el,B,look,[...ins],()=>{},S.a.bkey,S.a.plotMode==='extract'?{top:true,mode:S.a.pmode2||'poly',shape:S.a.shape||{pts:[],closed:false},onShape:sh=>{S.a.shape=sh;render()},rect:S.a.rect||null,onRect:r=>{S.a.rect=r;render()}}:{})}catch(err){el.innerHTML='<div class="sub" style="padding:12px">התצוגה התלת-ממדית לא זמינה במכשיר הזה</div>'}}}
  if(S.a.model&&S.scr==='a_color'){const el=document.getElementById('pvb');if(el){try{const B=aBodies(),look={};B.forEach(b=>{const L=lk(b.id);look[b.id]={hex:CK[L.c][2],tex:L.t}});M3.mountBodies(el,B,look,B.length===1?[]:S.a.bsel,B.length===1?()=>{}:pickBody,S.a.bkey,{strong:S.a.bsel.length>0&&S.a.bsel.length<B.length,names:Object.fromEntries(B.map(b=>[b.id,b.name]))})}catch(err){el.innerHTML='<div class="sub" style="padding:12px">התצוגה התלת-ממדית לא זמינה במכשיר הזה</div>'}}}
+ if(S.a.model0&&S.scr==='a_scale'&&S.a.cropUI){const el=document.getElementById('pvc');if(el){if(S.a.cropScroll){S.a.cropScroll=false;setTimeout(()=>el.scrollIntoView({block:'start'}),60)}try{const a=S.a,B=a.sel.filter(i=>a.model0.layers[i]&&a.model0.layers[i].tris.length).map(i=>({id:i,tris:a.model0.layers[i].tris})),look={};B.forEach(b=>{look[b.id]={hex:'#f5f5f2',tex:'smooth'}});
+  M3.mountBodies(el,B,look,[],()=>{},'crop'+a.sel.join(','),{top:true,fitAll:true,noEdges:true,mode:a.cmode||'rect',shape:a.cshape||{pts:[],closed:false},onShape:sh=>{a.cshape=sh;render()},rect:a.crect||null,onRect:r=>{a.crect=r;render()}})}catch(err){el.innerHTML='<div class="sub" style="padding:12px">התצוגה התלת-ממדית לא זמינה במכשיר הזה</div>'}}}
  if(S.a.model&&(S.scr==='a_layers'||S.scr==='a_check'||S.scr==='a_scale')){const el=document.getElementById('pv');if(el){let ov=null;if(S.scr==='a_scale'&&S.a.an){const P=cutPlan(S.a,S.a.scale);ov={f:MASSAEngine.UNIT_MM[S.a.model.units]||1,seg:cutSeg(S.a,P.ax),pts:[],key:'cut'+P.ax.join('x')}}if(S.scr==='a_check'&&S.a.an){const e=MASSAEngine.estimate(S.a.an,S.a.scale,S.a.mat);const fo=S.a.focus;ov={f:MASSAEngine.UNIT_MM[S.a.model.units]||1,seg:!fo||fo==='open'?S.a.an.topo.openSeg:null,pts:(!fo||fo==='thin')&&e.thin>=3&&e.thinShare>0.02?e.thinPts:[]}}try{M3.mount(el,S.a.model,S.a.sel,ov)}catch(err){el.innerHTML='<div class="sub" style="padding:12px">התצוגה התלת-ממדית לא זמינה במכשיר הזה</div>'}}}
 }
 
@@ -789,8 +808,15 @@ document.addEventListener('click',e=>{const t=e.target.closest('button,[data-par
  if(ds.pick){const f=document.getElementById('fin');if(f){f.value='';f.click()}return}
  if(ds.unfile){Object.assign(S.a,{file:null,err:null,up:0,buf:null,src:null,checked:false,fix:null,model:null,an:null,server:false,parsing:false});render();return}
  if(ds.file){const ext=ds.file.split('.').pop();Object.assign(S.a,{file:ds.file,size:ext==='rvt'?142e6:86e6,kind:EXT[ext],layersF:LAY.includes(ext),up:100,err:null,buf:null,src:null,checked:false,fix:null,model:null,an:null,server:false,parsing:false});render();return}
- if(ds.lay!==undefined||ds.layall!==undefined){const a=S.a,q=MASSAEngine.quick(a.model,a.sel,200,'PLA');a.prevQ={pr:Math.round(q.grams*PPG.PLA),h:q.hours};if(ds.layall!==undefined)a.sel=ds.layall==='1'?a.model.layers.map((_,i)=>i):[];else{const i=+ds.lay,k=a.sel.indexOf(i);k<0?a.sel.push(i):a.sel.splice(k,1);a.sel.sort((x,y)=>x-y)}a.an=null;a.checked=false;a.shown=false;a.anErr=false;a.fix=null;render();return}
- if(ds.unit){const m=S.a.model;m.units=ds.unit;m.unitsManual=true;S.a.an=null;S.a.checked=false;S.a.shown=false;S.a.anErr=false;render();return}
+ if(ds.lay!==undefined||ds.layall!==undefined){const a=S.a,q=MASSAEngine.quick(a.model,a.sel,200,'PLA');a.prevQ={pr:Math.round(q.grams*PPG.PLA),h:q.hours};if(ds.layall!==undefined)a.sel=ds.layall==='1'?a.model.layers.map((_,i)=>i):[];else{const i=+ds.lay,k=a.sel.indexOf(i);k<0?a.sel.push(i):a.sel.splice(k,1);a.sel.sort((x,y)=>x-y)}a.an=null;a.checked=false;a.shown=false;a.anErr=false;a.fix=null;a.cl=undefined;render();return}
+ if(ds.cropui!==undefined){const a=S.a;a.cropUI=ds.cropui==='1';if(a.cropUI){a.cropScroll=true;a.cmode=a.cmode||'rect';if(!a.crect&&!a.crop&&a.cl)a.crect=a.cl.rect.slice()}render();return}
+ if(ds.ctool){S.a.cmode=ds.ctool;render();return}
+ if(ds.cundo){const sh=S.a.cshape;if(sh){if(sh.closed)sh.closed=false;else sh.pts.pop()}render();return}
+ if(ds.creset){S.a.cshape={pts:[],closed:false};render();return}
+ if(ds.cropok){const a=S.a,r=a.crect,pts=(a.cmode||'rect')==='rect'?(r?[[r[0],r[1]],[r[2],r[1]],[r[2],r[3]],[r[0],r[3]]]:null):(a.cshape&&a.cshape.closed?a.cshape.pts:null);if(pts&&cropApply(pts))S.toast='מעכשיו מודפס רק האזור שסימנת';render();return}
+ if(ds.cropauto){const r=S.a.cl.rect;if(cropApply([[r[0],r[1]],[r[2],r[1]],[r[2],r[3]],[r[0],r[3]]]))S.toast='החלק הרחוק לא יודפס';render();return}
+ if(ds.cropoff){cropApply(null);S.a.crect=null;S.a.cshape=null;S.toast='מודפס שוב כל המודל';render();return}
+ if(ds.unit){const m=S.a.model;m.units=ds.unit;m.unitsManual=true;if(S.a.model0&&S.a.model0!==m){S.a.model0.units=ds.unit;S.a.model0.unitsManual=true}S.a.an=null;S.a.checked=false;S.a.shown=false;S.a.anErr=false;render();return}
  if(ds.layer){const L=S.a.layers,i=L.indexOf(ds.layer);i<0?L.push(ds.layer):L.splice(i,1);render();return}
  if(ds.fix){if(ds.fix==='self'){const a=S.a,fx=a.an?issues().M.map(x=>x.t):['חור בגג','קיר דק מדי'],id=Math.max(0,...S.orders.map(o=>o.id))+1;S.orders.unshift({id,name:`מודל · ${a.file}`,meta:'ממתינה לקובץ מתוקן',state:'fix',fixes:fx,keep:{names:a.model?a.sel.map(i=>a.model.layers[i].name):[],scale:a.scale,scaleSet:a.scaleSet}});Object.assign(a,{file:null,checked:false,fix:null,model:null,an:null,shown:false,focus:null});S.hist=[];S.scr='orders';S.toast='ההזמנה נשמרה. אפשר להעלות קובץ מתוקן מכאן';render()}else{S.a.fix='team';render()}return}
  if(ds.cut){S.a.cut=ds.cut;render();return}
