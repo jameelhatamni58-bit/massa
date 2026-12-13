@@ -215,14 +215,14 @@ function stockView(){
     <div class="color ${c.in_stock?'':'out'}"><span class="sw" style="background:${c.hex}"></span><span class="nm">${esc(c.name)}<br><span class="sub">${esc(c.family)}</span></span>
     <button class="sw2" role="switch" aria-checked="${c.in_stock}" aria-label="${esc(c.name)} במלאי" data-stock="${c.id}"></button></div>`).join('')}</div></div>`;
 }
-const PRICE_F = [['per_gram','מחיר לגרם (₪)'],['extra_color','צבע נוסף (₪)'],['per_part','חלוקה, לכל חלק (₪)'],['cleanup_kit','ניקוי וערכת הרכבה (₪)'],['team_fix','תיקון קובץ על ידי הצוות (₪)'],['removable_plot','מגרש כחלק נשלף (₪)'],['max_colors','מספר צבעים מרבי בהדפסה']];
+const PRICE_F = [['open_fee','פתיחת הזמנה (₪) · בדיקה, הכנה, ניקוי והרכבה'],['per_gram','חומר, לגרם (₪)'],['per_hour','זמן מדפסת, לשעה (₪)'],['extra_color','צבע נוסף, כולל אבן (₪)'],['ship_haifa','משלוח בחיפה (₪)'],['ship_other','משלוח מחוץ לחיפה (₪)'],['max_colors','מספר צבעים מרבי בהדפסה']];
 const SCHED_F = [['hours_per_day','שעות הדפסה ביום'],['lead_days','ימים מינימליים עד מסירה רגילה'],['ship_days','ימי עסקים למשלוח'],['keep_days','ימים לשמירת הזמנה לאיסוף']];
 function settingsView(){
   const p=S.settings.pricing||{}, s=S.settings.schedule||{}, k=S.settings.pickup||{}, b=S.settings.bit||{};
   const f=(grp,arr,v)=>arr.map(([key,l])=>`<label class="field">${l}<input class="in" type="number" step="any" min="0" data-set="${grp}.${key}" value="${v[key]??''}"></label>`).join('');
   return `<div class="bar"><h1>מחירים והגדרות</h1><span class="sp"></span><button class="btn" data-savesettings="1">שמירה</button></div>
   <div class="panel"><h2>מחירים</h2><div class="grid2">${f('pricing',PRICE_F,p)}</div></div>
-  <div class="panel"><h2>טקסטורות</h2><div class="grid2">${S.textures.filter(t=>t.id!=='smooth').map(t=>`<label class="field">${esc(t.name)} (₪ לגוש)<input class="in" type="number" min="0" data-tex="${t.id}" value="${t.price}"></label>`).join('')}</div></div>
+  <div class="panel"><h2>טקסטורות</h2><p class="sub" style="margin-top:0">מחוספס ובטון לא מחויבים בנפרד: זמן ההדפסה הנוסף שלהם נכנס לחיוב לפי שעה. אבן מחויבת כצבע נוסף.</p></div>
   <div class="panel"><h2>זמנים</h2><div class="grid2">${f('schedule',SCHED_F,s)}</div></div>
   <div class="panel"><h2>איסוף ותשלום</h2><div class="grid2">
    <label class="field">מקום האיסוף<input class="in" data-set="pickup.text" value="${esc(k.text)}"></label>
@@ -355,8 +355,7 @@ document.addEventListener('click', async e=>{
   if(d.savesettings){
     const groups={}; document.querySelectorAll('[data-set]').forEach(i=>{const [g,k]=i.dataset.set.split('.'); groups[g]=groups[g]||{...(S.settings[g]||{})}; groups[g][k]= i.type==='number' ? (i.value===''?null:+i.value) : (i.value.trim()||null)});
     const rows = Object.entries(groups).map(([key,value])=>({key,value,updated_at:new Date().toISOString()}));
-    const tex=[...document.querySelectorAll('[data-tex]')].map(i=>({...S.textures.find(t=>t.id===i.dataset.tex),price:+i.value||0}));
-    const [r1,r2]=await Promise.all([sb.from('settings').upsert(rows), tex.length?sb.from('textures').upsert(tex):{error:null}]); const error=r1.error||r2.error; toast(error?'לא נשמר: '+error.message:'ההגדרות נשמרו. הסטודנטיות יראו אותן מיד'); if(!error) load(); return }
+    const {error}=await sb.from('settings').upsert(rows); toast(error?'לא נשמר: '+error.message:'ההגדרות נשמרו. הסטודנטיות יראו אותן מיד'); if(!error) load(); return }
   if(d.invite){ const em=$('#invmail').value.trim().toLowerCase(); if(!/^\S+@\S+\.\S+$/.test(em)) return toast('מייל לא תקין');
     const role=$('#invrole').value;
     const {data:ex}=await sb.from('profiles').select('id').ilike('email',em).maybeSingle();

@@ -182,7 +182,7 @@
     return out;
   }
   /* topology: weld vertices, count open and non-manifold edges, shells, open loops */
-  function topology(t, diag) {
+  function topology(t, diag, lmap) {
     const nT = t.length / 9, tol = Math.max(diag * 1e-6, 1e-9), ids = new Int32Array(nT * 3), map = new Map(); let nv = 0; const pos = [];
     for (let i = 0; i < nT * 3; i++) { const x = t[i * 3], y = t[i * 3 + 1], z = t[i * 3 + 2];
       const k = Math.round(x / tol) + ',' + Math.round(y / tol) + ',' + Math.round(z / tol); let id = map.get(k);
@@ -199,9 +199,19 @@
         const r1 = vfind(p), r2 = vfind(q); if (r1 !== r2) vpar[r1] = r2; if (openSeg.length < 60000) openSeg.push(pos[p * 3], pos[p * 3 + 1], pos[p * 3 + 2], pos[q * 3], pos[q * 3 + 1], pos[q * 3 + 2]); }
       else if (fs.length > 2) nonMan++; }
     const shells = new Set(); for (let f = 0; f < nT; f++) shells.add(find(f));
+    /* per layer: open edges, and flat pieces (all points in one plane = no thickness). shells with open edges or no thickness are kept out of the wall check */
+    const layerOf = (f) => { if (!lmap) return 0; let lo = 0, hi = lmap.start.length - 1; while (lo < hi) { const md = (lo + hi + 1) >> 1; if (lmap.start[md] <= f) lo = md; else hi = md - 1; } return lmap.idx[lo]; };
+    const by = {}, L = (li) => by[li] || (by[li] = { open: 0, flat: 0, shells: 0 }); const openShell = new Set();
+    for (const [, fs] of edges) if (fs.length === 1) { openShell.add(find(fs[0])); L(layerOf(fs[0])).open++; }
+    const pl = new Map(), ftol = Math.max(diag * 1e-7, 0.05);
+    for (let f = 0; f < nT; f++) { const r = find(f); let P = pl.get(r); const i = f * 9;
+      if (!P) { const n = normalOf(t, i); if (!n[3]) continue; const len = Math.hypot(n[0], n[1], n[2]) || 1; P = { n: [n[0] / len, n[1] / len, n[2] / len], d: 0, flat: true, f }; P.d = P.n[0] * t[i] + P.n[1] * t[i + 1] + P.n[2] * t[i + 2]; pl.set(r, P); }
+      if (!P.flat) continue; for (let k = 0; k < 9; k += 3) if (Math.abs(P.n[0] * t[i + k] + P.n[1] * t[i + k + 1] + P.n[2] * t[i + k + 2] - P.d) > ftol) { P.flat = false; break; } }
+    const flatShell = new Set(); let flat = 0; pl.forEach((P, r) => { L(layerOf(P.f)).shells++; if (P.flat) { flatShell.add(r); flat++; L(layerOf(P.f)).flat++; } });
+    const solid = new Uint8Array(nT); for (let f = 0; f < nT; f++) { const r = find(f); solid[f] = !openShell.has(r) && !flatShell.has(r) ? 1 : 0; }
     const loops = new Map(); for (const v of openVerts) { const r = vfind(v); if (!loops.has(r)) loops.set(r, v); }
     const holes = [...loops.values()].map((v) => [pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]]);
-    return { open, nonMan, degenerate, shells: shells.size, holes, openSeg: new Float32Array(openSeg) };
+    return { open, nonMan, degenerate, shells: shells.size, holes, openSeg: new Float32Array(openSeg), byLayer: by, flat, solid };
   }
 
   /* thin walls: cast rays inward from sampled triangles and measure the distance to the opposite surface */
@@ -318,6 +328,36 @@
     return { rect: [x0 - px, y0 - py, x1 + px, y1 + py], share: 1 - keep.length / C.length, far };
   }
 
+
+  /* floating parts: pieces that touch nothing and do not stand on the lowest level of the model (a box hovering over a roof, a loose window pane).
+     they would print in the air, so the automatic fix removes them. pieces are found by welding vertices 1 mm apart */
+  function floating(model, sel, maxTris) {
+    const f = UNIT_MM[model.units] || 1, q = 1 / f, tol = 20 / f, lift = 50 / f; let total = 0; sel.forEach((i) => { total += (model.layers[i] ? model.layers[i].tris.length / 9 : 0); });
+    if (total > (maxTris || 1500000)) return { skipped: true, list: [] };
+    const all = [];
+    sel.forEach((li) => { const t = model.layers[li] && model.layers[li].tris; if (!t || !t.length) return; const n = t.length / 9, key = new Map(), vid = new Int32Array(n * 3); let nv = 0;
+      for (let i = 0; i < n * 3; i++) { const k = Math.round(t[i * 3] / q) + ',' + Math.round(t[i * 3 + 1] / q) + ',' + Math.round(t[i * 3 + 2] / q); let v = key.get(k); if (v === undefined) { v = nv++; key.set(k, v); } vid[i] = v; }
+      const p = new Int32Array(nv); for (let i = 0; i < nv; i++) p[i] = i; const fd = (x) => { while (p[x] !== x) { p[x] = p[p[x]]; x = p[x]; } return x; };
+      for (let i = 0; i < n; i++) { const a = fd(vid[i * 3]); p[fd(vid[i * 3 + 1])] = a; p[fd(vid[i * 3 + 2])] = a; }
+      const C = new Map(); for (let i = 0; i < n; i++) { const r = fd(vid[i * 3]); let c = C.get(r); if (!c) { c = { layer: li, mn: [Infinity, Infinity, Infinity], mx: [-Infinity, -Infinity, -Infinity], tris: [] }; C.set(r, c); } c.tris.push(i);
+        for (let k = 0; k < 9; k++) { const v = t[i * 9 + k], ax = k % 3; if (v < c.mn[ax]) c.mn[ax] = v; if (v > c.mx[ax]) c.mx[ax] = v; } }
+      C.forEach((c) => all.push(c)); });
+    if (!all.length) return { list: [] };
+    const zmin = Math.min(...all.map((c) => c.mn[2])), cell = Math.max(tol * 10, ...[0, 1].map((k) => { const e = all.map((c) => c.mx[k] - c.mn[k]).sort((a, b) => a - b); return e[e.length >> 1] || 0; }));
+    const grid = new Map(), keyOf = (x, y) => x + ',' + y;
+    all.forEach((c, i) => { for (let x = Math.floor((c.mn[0] - tol) / cell); x <= Math.floor((c.mx[0] + tol) / cell); x++) for (let y = Math.floor((c.mn[1] - tol) / cell); y <= Math.floor((c.mx[1] + tol) / cell); y++) { const k = keyOf(x, y); (grid.get(k) || grid.set(k, []).get(k)).push(i); } });
+    const touch = (a, b) => [0, 1, 2].every((k) => a.mn[k] <= b.mx[k] + tol && b.mn[k] <= a.mx[k] + tol);
+    const list = all.filter((c, i) => { if (c.mn[2] <= zmin + lift) return false; const seen = new Set();
+      for (let x = Math.floor((c.mn[0] - tol) / cell); x <= Math.floor((c.mx[0] + tol) / cell); x++) for (let y = Math.floor((c.mn[1] - tol) / cell); y <= Math.floor((c.mx[1] + tol) / cell); y++) for (const j of grid.get(keyOf(x, y)) || []) { if (j === i || seen.has(j)) continue; seen.add(j); if (touch(c, all[j])) return false; }
+      return true; });
+    return { list: list.map((c) => ({ layer: c.layer, tris: c.tris, mn: c.mn, mx: c.mx })) };
+  }
+  function removeTris(model, list) { const by = new Map(); list.forEach((c) => { (by.get(c.layer) || by.set(c.layer, new Set()).get(c.layer)); c.tris.forEach((i) => by.get(c.layer).add(i)); });
+    const layers = model.layers.map((l, li) => { const drop = by.get(li); if (!drop) return l; const t = l.tris, out = new Float32Array((t.length / 9 - drop.size) * 9); let k = 0;
+      for (let i = 0; i < t.length / 9; i++) { if (drop.has(i)) continue; out.set(t.subarray(i * 9, i * 9 + 9), k * 9); k++; }
+      const nl = Object.assign({}, l, { tris: out, count: k }); nl.vol = Math.abs(volume(out)); return nl; });
+    return Object.assign({}, model, { layers }); }
+
   /* ---------- public ---------- */
   const E = {
     FORMATS: { stl: 'STL', obj: 'OBJ', '3mf': '3MF', '3dm': 'Rhino', skp: 'SketchUp', rvt: 'Revit' },
@@ -338,8 +378,13 @@
     analyze(model, sel, opts) {
       opts = opts || {}; const f = UNIT_MM[model.units] || 1, layers = model.layers.filter((_, i) => sel.includes(i));
       const t = concat(layers); if (f !== 1) for (let i = 0; i < t.length; i++) t[i] *= f;
-      const bb = bbox(t), diag = Math.hypot(...bb.size), topo = topology(t, diag), vol = Math.abs(volume(t));
-      const th = topo.open > 0 && topo.open > t.length / 9 * 0.2 ? [] : thickness(t, bb, opts.samples);
+      const lmap = { start: [], idx: [] }; let acc = 0; model.layers.forEach((l, i) => { if (!sel.includes(i)) return; lmap.start.push(acc); lmap.idx.push(i); acc += l.tris.length / 9; });
+      const bb = bbox(t), diag = Math.hypot(...bb.size), topo = topology(t, diag, lmap), vol = Math.abs(volume(t));
+      /* the wall check runs only on closed pieces with thickness, i.e. what will really print */
+      let ns = 0; for (let i = 0; i < topo.solid.length; i++) ns += topo.solid[i]; let ts = t;
+      if (ns < topo.solid.length) { ts = new Float32Array(ns * 9); let k = 0; for (let i = 0; i < topo.solid.length; i++) if (topo.solid[i]) { ts.set(t.subarray(i * 9, i * 9 + 9), k * 9); k++; } }
+      delete topo.solid;
+      const th = ts.length ? thickness(ts, bbox(ts), opts.samples) : [];
       return { tris: t.length / 9, bb, size: bb.size, vol, topo, thick: th };
     },
     /* print figures for a scale (1:s) and material */
@@ -357,7 +402,7 @@
       return { grams, hours: Math.max(0.5, Math.round((grams / GPH) * 2) / 2) };
     },
     bodies,
-    crop, mainCluster,
+    crop, mainCluster, floating, removeTris,
     UNIT_MM,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = E; else root.MASSAEngine = E;
