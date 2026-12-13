@@ -218,8 +218,8 @@ textarea{width:100%;font:inherit;border:1.5px solid #1B2530;border-radius:10px;p
 </div>
 <script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
-<script src="engine.js"></script>
-<script src="app3d.js"></script>
+<script src="engine.js?v=25"></script>
+<script src="app3d.js?v=25"></script>
 <script>
 {
 const DL0='2026-12-17';
@@ -477,7 +477,7 @@ function layersReal(){const a=S.a,m=a.model,q=MASSAEngine.quick(m,a.sel,200,'PLA
  return {prog:[1,8],title:'מה להדפיס מתוך המודל?',sub:m.format==='Rhino'?'סימנו את השכבות שהיו גלויות בקובץ שלך':'בקובץ יש כמה חלקים. סמנו מה להדפיס',
  body:`<div class="pv" id="pv"></div>${a.sel.length?'':'<div class="est" role="status">לא נבחרה אף שכבה</div>'}<div class="chips"><button class="chip" data-layall="1">בחירת הכל</button><button class="chip" data-layall="0">ניקוי</button></div>${rows}`,
  foot:`${a.sel.length?'':'<div class="sub" style="text-align:center">צריך לבחור לפחות שכבה אחת</div>'}<button class="btn" data-go="a_scale" ${a.sel.length?'':'disabled'}>המשך לקנה מידה ←</button>`,
- side:['השכבות מהקובץ עצמו','שמות השכבות, מספר האובייקטים ומה שהיה גלוי נקראים מהקובץ שהועלה. ההדמיה וההערכה מתעדכנות בכל סימון.','דרישה 1 · עדיפות 1']}}
+ side:['השכבות מהקובץ עצמו','שמות השכבות, מספר האובייקטים ומה שהיה גלוי נקראים מהקובץ שהועלה. ההדמיה מתעדכנת בכל סימון. המחיר מופיע רק במסך קנה המידה.','דרישה 1 · עדיפות 1']}}
 function checkReal(){const a=S.a,sd=['בדיקה אמיתית של הקובץ','הבדיקה רצה על המודל שהועלה, בקנה המידה שנבחר: האם הוא סגור, עובי הקירות, וחלקים שנוגעים זה בזה. בעיות שחובה לתקן מופרדות ממה שנטפל בו בהכנה להדפסה. לחיצה על בעיה מדגישה אותה במודל.','דרישות 2 ו-3 · עדיפות 1'];
  if(a.anErr)return {prog:[3,8],title:'בדיקת הקובץ',body:`<div class="banner" role="alert">לא הצלחנו לנתח את המודל. כדאי לייצא אותו שוב ל-STL ולהעלות.</div>`,foot:`<button class="btn sec" data-go="a_upload">העלאת קובץ אחר</button>`,side:sd};
  if(!a.an||!a.shown)return Object.assign(waitView([3,8],'בודקים את הקובץ','קוראים את המודל…'),{side:sd});
