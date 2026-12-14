@@ -5,12 +5,13 @@
 if(!window.MASSA_CFG||!window.supabase||!window.MASSA_HOOK)return;
 const H=window.MASSA_HOOK,{S,SC,TABOF,PR,esc,fmt,fmtD,svg,leftTxt,daysLeft,add,TODAY,aLines,sum,aEst,cutPlan,aParts,aExtra,aBodies,lk,reviewRows,rInfo,usedCols,usedTex,aTotals,go}=H;
 const render=()=>H.get('render')();
-const sb=supabase.createClient(MASSA_CFG.url,MASSA_CFG.key);
+/* חשבון הסטודנטית נשמר בנפרד מהכניסה לדף הניהול, כדי שמנהלת שמחוברת באותו דפדפן לא תיכנס אוטומטית גם לאתר */
+const sb=supabase.createClient(MASSA_CFG.url,MASSA_CFG.key,{auth:{storageKey:'massa-student-auth'}});
 window.MASSA_LIVE=true;
 {const st=document.createElement('style');st.textContent='.jumps,.side,.disclaim,.wrap>h1,.wrap>.lead{display:none!important}';document.head.appendChild(st)}
 
 /* ---------- מצב ---------- */
-const L={ready:false,user:null,prof:null,login:{step:'email',email:'',err:'',busy:false,sentAt:0},pf:{err:'',busy:false},rows:[],chan:null,busy:''};
+const L={ready:false,user:null,prof:null,login:{step:'email',email:'',name:'',phone:'',err:'',busy:false,sentAt:0},pf:{err:'',busy:false},rows:[],chan:null,busy:''};
 S.orders=[];S.plots=[];S.points=0;S.path=0;S.deadline=null;S.scr='home';
 TABOF.login='home';TABOF.profile='home';
 const PHONE_RE=/^(?:\+972|0)(?:5\d|[2-4]|[89]|7\d)\d{7}$/;
@@ -56,11 +57,14 @@ SC.login=()=>{const g=L.login;
   ${g.err?`<div class="banner err" role="alert">${g.err}</div>`:''}
   <button class="btn" type="submit" ${g.busy?'disabled':''}>${g.busy?'בודקים…':'כניסה'}</button></form>
   <div class="row2" style="margin-top:10px"><button class="lnk" data-lgresend="1">לא הגיע? שליחה שוב</button><button class="lnk" data-lgback="1">שינוי מייל</button></div>`};
- return {title:'כניסה למסה',sub:'בלי סיסמה: נשלח לך קוד כניסה למייל.',body:`<form id="lgmail" novalidate>
+ return {title:'כניסה למסה',sub:'בלי סיסמה: ממלאים פרטים, ונשלח לך קוד כניסה למייל.',body:`<form id="lgmail" novalidate>
+  <div class="lbl">שם מלא</div><div class="field big"><input id="lgn" autocomplete="name" maxlength="80" aria-label="שם מלא" value="${esc(g.name)}" style="width:100%"></div>
+  <div class="lbl">טלפון נייד</div><div class="field big"><input id="lgp" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" maxlength="16" placeholder="050-1234567" aria-label="טלפון נייד" value="${esc(g.phone)}" style="width:100%"></div>
   <div class="lbl">מייל</div><div class="field big"><input id="lge" type="email" dir="ltr" autocomplete="email" inputmode="email" placeholder="name@gmail.com" aria-label="מייל" value="${esc(g.email)}" style="width:100%"></div>
+  <p class="sub" style="font-size:12px;margin:4px 0 10px">הטלפון משמש רק ליצירת קשר על ההזמנות שלך. הקוד נשלח למייל.</p>
   ${g.err?`<div class="banner err" role="alert">${g.err}</div>`:''}
-  <button class="btn" type="submit" ${g.busy?'disabled':''}>${g.busy?'שולחים…':'שליחת קוד'}</button></form>
-  <p class="sub" style="font-size:13px;margin-top:14px">בכניסה מטלפון של חבר: החבר יוצא מהחשבון שלו בתפריט, ואת נכנסת עם המייל שלך. בסוף לוחצים "יציאה".</p>`};
+  <button class="btn" type="submit" ${g.busy?'disabled':''}>${g.busy?'שולחים…':'שליחת קוד למייל'}</button></form>
+  <p class="sub" style="font-size:13px;margin-top:14px">בכניסה מטלפון של חבר: החבר יוצא מהחשבון שלו בתפריט, ואת נכנסת עם הפרטים שלך. בסוף לוחצים "יציאה".</p>`};
 };
 SC.profile=()=>{const p=L.prof||{},first=needProfile(),f=L.pf;
  return {title:first?'עוד רגע מתחילים':'פרופיל',sub:first?'פעם אחת בלבד. כך נדע למי שייכת ההזמנה ואיך ליצור איתך קשר כשהמודל מוכן.':`<span dir="ltr">${esc(L.user?L.user.email:'')}</span>`,body:`<form id="pfform" novalidate>
@@ -122,7 +126,7 @@ H.set('render',function(){
  _render();
  if(S.scr==='track')clearInterval(S.timer);
  if(S.scr==='home'&&L.user&&!needProfile()&&!S.orders.some(o=>o.state!=='past'))startHint();
- const f=document.getElementById(S.scr==='login'?(L.login.step==='code'?'lgc':'lge'):'');if(f&&!L.login.busy)f.focus()});
+ const f=document.getElementById(S.scr==='login'?(L.login.step==='code'?'lgc':'lgn'):'');if(f&&!L.login.busy&&!L.focused){L.focused=true;f.focus()}});
 
 /* חץ עדין אל "הזמנה חדשה" כשעוד אין הזמנות */
 {const st=document.createElement('style');st.textContent='.mhint{position:absolute;z-index:5;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:2px;color:#F26B38;font-size:13px;font-weight:700;transform:translateX(50%)}.mhint svg{animation:mhb 1.4s ease-in-out 4}@keyframes mhb{0%,100%{transform:translateY(0)}50%{transform:translateY(7px)}}@media (prefers-reduced-motion:reduce){.mhint svg{animation:none}}';document.head.appendChild(st)}
@@ -134,7 +138,7 @@ function startHint(){const sc=document.getElementById('screen'),b=sc&&sc.querySe
 /* ---------- סיכום: כתובת למשלוח ---------- */
 const _aPay=H.get('aPayHTML');
 H.set('aPayHTML',function(){let h=_aPay();if(S.a.recv==='ship')h+=`<div class="lbl">כתובת למשלוח</div><div class="field big"><input id="shipaddr" autocomplete="street-address" maxlength="200" placeholder="רחוב, מספר, עיר" value="${esc(S.a.shipAddr||'')}" aria-label="כתובת למשלוח" style="width:100%"></div>`;return h});
-document.addEventListener('input',e=>{if(e.target.id==='shipaddr')S.a.shipAddr=e.target.value});
+document.addEventListener('input',e=>{const id=e.target.id,g=L.login;if(id==='shipaddr')S.a.shipAddr=e.target.value;else if(id==='lgn')g.name=e.target.value;else if(id==='lgp')g.phone=e.target.value;else if(id==='lge')g.email=e.target.value});
 
 /* ---------- שליחת הזמנה אמיתית ---------- */
 function gz(u8){return new Promise((res,rej)=>fflate.gzip(u8,{level:6},(err,out)=>err?rej(err):res(out)))}
@@ -175,20 +179,23 @@ H.set('payA',async function(){const a=S.a,l=aLines(),tot=sum(l),urg=a.day&&rInfo
 async function rpc(name,args,ok){L.busy='רגע…';render();const {data,error}=await sb.rpc(name,args);L.busy='';
  if(error){S.toast='הפעולה לא הצליחה. נסי שוב';render();return null}await loadOrders();await loadProfile();if(ok)ok(data);render();return data}
 async function sendCode(){const g=L.login,em=g.email.trim().toLowerCase();
+ if(g.name.trim().length<2){g.err='צריך לכתוב שם מלא';render();return}
+ if(!PHONE_RE.test(normPhone(g.phone))){g.err='צריך מספר טלפון תקין, למשל 050-1234567';render();return}
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)){g.err='צריך כתובת מייל מלאה, למשל name@gmail.com';render();return}
+ try{localStorage.setItem('massa-pending',JSON.stringify({email:em,name:g.name.trim(),phone:normPhone(g.phone)}))}catch(_){}
  g.email=em;g.busy=true;g.err='';render();
  const {error}=await sb.auth.signInWithOtp({email:em,options:{emailRedirectTo:location.origin+location.pathname,shouldCreateUser:true}});
  g.busy=false;
  if(error){g.err=/rate|seconds|limit/i.test(error.message)?'נשלחו כבר כמה קודים. כדאי לחכות דקה ולנסות שוב.':'לא הצלחנו לשלוח קוד. כדאי לבדוק את הכתובת ולנסות שוב.';render();return}
- g.step='code';g.sentAt=Date.now();render()}
+ g.step='code';g.sentAt=Date.now();L.focused=false;render()}
 document.addEventListener('submit',async e=>{const f=e.target;
- if(f.id==='lgmail'){e.preventDefault();L.login.email=document.getElementById('lge').value;sendCode();return}
+ if(f.id==='lgmail'){e.preventDefault();const g=L.login;g.name=document.getElementById('lgn').value;g.phone=document.getElementById('lgp').value;g.email=document.getElementById('lge').value;sendCode();return}
  if(f.id==='lgcode'){e.preventDefault();const g=L.login,c=document.getElementById('lgc').value.replace(/\D/g,'');
   if(c.length<6){g.err='צריך להקליד את כל הספרות מהמייל';render();return}
-  g.busy=true;g.err='';render();
+  g.busy=true;g.err='';L.verifying=true;render();
   const {data,error}=await sb.auth.verifyOtp({email:g.email,token:c,type:'email'});g.busy=false;
-  if(error){g.err='הקוד לא נכון או שפג תוקפו. אפשר לבקש קוד חדש.';render();return}
-  g.step='email';await onSession(data.session);return}
+  if(error){L.verifying=false;g.err='הקוד לא נכון או שפג תוקפו. אפשר לבקש קוד חדש.';render();return}
+  await savePending(data.session);L.verifying=false;g.step='email';await onSession(data.session);return}
  if(f.id==='pfform'){e.preventDefault();const n=document.getElementById('pfn').value.trim(),ph=normPhone(document.getElementById('pfp').value);L.pf.n=document.getElementById('pfn').value;L.pf.p=document.getElementById('pfp').value;
   if(n.length<2){L.pf.err='צריך לכתוב שם מלא';render();return}
   if(!PHONE_RE.test(ph)){L.pf.err='צריך מספר טלפון תקין, למשל 050-1234567';render();return}
@@ -199,7 +206,7 @@ document.addEventListener('submit',async e=>{const f=e.target;
 },true);
 document.addEventListener('click',async e=>{const t=e.target.closest('button,[data-part]');if(!t)return;const ds=t.dataset;
  const stop=()=>{e.stopPropagation();e.preventDefault()};
- if(ds.lgback){stop();L.login.step='email';L.login.err='';render();return}
+ if(ds.lgback){stop();L.login.step='email';L.login.err='';L.focused=false;render();return}
  if(ds.lgresend){stop();if(Date.now()-L.login.sentAt<60000){L.login.err=`אפשר לבקש קוד חדש בעוד ${Math.ceil((60000-(Date.now()-L.login.sentAt))/1000)} שניות.`;render();return}sendCode();return}
  if(ds.go==='profile'){L.pf={err:'',busy:false}}
  if(ds.logout){stop();await sb.auth.signOut();return}
@@ -216,7 +223,11 @@ document.addEventListener('click',async e=>{const t=e.target.closest('button,[da
 },true);
 document.addEventListener('change',e=>{if(e.target.id==='dl'&&L.user)setTimeout(()=>sb.from('profiles').update({deadline:S.deadline}).eq('id',L.user.id),0)});
 
+/* פרטים שמולאו במסך הכניסה נשמרים בחשבון אחרי האימות (גם בכניסה דרך הקישור במייל) */
+async function savePending(sess){if(!sess)return;let p=null;try{p=JSON.parse(localStorage.getItem('massa-pending')||'null')}catch(_){}
+ if(!p||!sess.user||(sess.user.email||'').toLowerCase()!==p.email)return;
+ const {error}=await sb.from('profiles').update({full_name:p.name,phone:p.phone}).eq('id',sess.user.id);if(!error)try{localStorage.removeItem('massa-pending')}catch(_){}}
 /* ---------- התחלה ---------- */
-sb.auth.onAuthStateChange((ev,sess)=>{if(ev==='SIGNED_OUT'){L.login={step:'email',email:'',err:'',busy:false,sentAt:0};onSession(null)}else if(ev==='SIGNED_IN'||ev==='INITIAL_SESSION')setTimeout(()=>onSession(sess),0)});
+sb.auth.onAuthStateChange((ev,sess)=>{if(ev==='SIGNED_OUT'){L.login={step:'email',email:'',name:'',phone:'',err:'',busy:false,sentAt:0};onSession(null)}else if((ev==='SIGNED_IN'||ev==='INITIAL_SESSION')&&!L.verifying)setTimeout(async()=>{await savePending(sess);onSession(sess)},0)});
 render();
 })();
