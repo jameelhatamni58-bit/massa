@@ -112,9 +112,15 @@
       if (ov && ov.f) { const k = 1 / ov.f;
         if (ov.seg && ov.seg.length) { const a = new Float32Array(ov.seg.length); for (let i = 0; i < a.length; i++) a[i] = ov.seg[i] * k; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3)); v.group.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xF26B38, linewidth: 2 }))); }
         if (ov.pts && ov.pts.length) { const a = new Float32Array(ov.pts.length * 3); ov.pts.forEach((p, i) => { a[i * 3] = p[0] * k; a[i * 3 + 1] = p[1] * k; a[i * 3 + 2] = p[2] * k; }); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(a, 3)); v.group.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0xF26B38, size: 5, sizeAttenuation: false }))); } }
+      let bedR = 0; if (ov && ov.f && ov.bed) { const k = 1 / ov.f, w = ov.bed.w * k, cx = ov.bed.cx * k, cy = ov.bed.cy * k, z = ov.bed.z * k, t = w * 0.015;
+        const pg = new THREE.BoxGeometry(w, w, t); pg.translate(cx, cy, z - t / 2 - w * 0.002); v.group.add(new THREE.Mesh(pg, new THREE.MeshLambertMaterial({ color: 0x3a3f45 })));
+        const h = w / 2, L = [cx - h, cy - h, cx + h, cy - h, cx + h, cy - h, cx + h, cy + h, cx + h, cy + h, cx - h, cy + h, cx - h, cy + h, cx - h, cy - h].flatMap((q, i) => i % 2 ? [q, z - w * 0.001] : [q]);
+        const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(L, 3)); v.group.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x9aa3ad })));
+        for (let i = 1; i < 8; i++) { const q = cx - h + w * i / 8, q2 = cy - h + w * i / 8, G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute([q, cy - h, z - w * 0.001, q, cy + h, z - w * 0.001, cx - h, q2, z - w * 0.001, cx + h, q2, z - w * 0.001], 3)); v.group.add(new THREE.LineSegments(G, new THREE.LineBasicMaterial({ color: 0x4d545c }))); }
+        bedR = w * 0.75; }
       if (box.isEmpty()) box.set(new THREE.Vector3(-1, -1, -1), new THREE.Vector3(1, 1, 1));
       const rf = robustFit(sel.map((i) => model.layers[i] && model.layers[i].tris).filter(Boolean), THREE), c = rf ? rf.c : box.getCenter(new THREE.Vector3()), s = rf ? rf.s : box.getSize(new THREE.Vector3()); v.group.position.set(0, 0, 0); v.group.children.forEach((o) => o.position.set(-c.x, -c.y, -c.z));
-      v.r = Math.max(s.x, s.y, s.z) || 1; v.dist = v.r * 2.1; v.tgt.set(0, 0, 0); v.offC = c.clone(); v.hl = null;
+      v.r = Math.max(s.x, s.y, s.z, bedR) || 1; v.dist = v.r * 2.1; v.tgt.set(0, 0, 0); v.offC = c.clone(); v.hl = null;
     }
     v.pickCb = (ov && ov.onPick) || null; if (ov && ov.hl !== undefined) setHL(ov.hl);
     if (!v.mPickBound) { v.mPickBound = true; const cv = v.renderer.domElement; let d0 = null;
@@ -129,32 +135,35 @@
   const TEXC = {};
   /* surface looks close to what the slicer makes: rough and concrete are Fuzzy Skin (a bumpy surface in the model's own colour),
      stone is PLA Marble (the colour with dark and light flecks). each returns a colour map (or null) and a bump map */
+  /* Fuzzy Skin settings per texture, in print millimetres (as in Bambu Studio): th = thickness (how deep), pd = point distance (how far apart) */
+  let FZ = { rough: { th: 0.1, pd: 0.2 }, concrete: { th: 0.25, pd: 0.4 } }; const TEXK = [];
+  function setFz(o) { if (o) ['rough', 'concrete'].forEach((k) => { if (o[k]) FZ[k] = { th: +o[k].th, pd: +o[k].pd }; }); if (B) applyLook(); }
+  /* one texture tile = 20 mm of the printed model (opts.cell gives the tile size in model units), so layer lines and bumps keep their real size */
   function texCanvas(kind) {
-    if (TEXC[kind]) return TEXC[kind]; const THREE = window.THREE, n = 512;
+    const f = FZ[kind], key = kind + (f ? '|' + f.th + '|' + f.pd : ''); if (TEXC[key]) return TEXC[key]; const THREE = window.THREE, n = 512, PX = n / 20;
     const mk = (draw) => { const c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d'); draw(g); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t; };
     let seed = kind === 'stone' ? 11 : kind === 'concrete' ? 5 : 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     const noise = (g, cells, lo, hi, sz) => { g.fillStyle = '#808080'; g.fillRect(0, 0, n, n); for (let i = 0; i < cells; i++) { const v = lo + rnd() * (hi - lo) | 0, w = sz[0] + rnd() * (sz[1] - sz[0]); g.fillStyle = `rgb(${v},${v},${v})`; g.beginPath(); g.arc(rnd() * n, rnd() * n, w, 0, 7); g.fill(); } };
     let out;
-    if (kind === 'rough') out = { map: null, bump: mk((g) => noise(g, 26000, 40, 220, [0.8, 2.2])), bs: 1 };
-    else if (kind === 'concrete') {
-      /* printed concrete (Fuzzy Skin on matte PLA): fine horizontal layer lines on walls, soft mottling, fine grain, a few small pores.
-         walls use box uvs where v = height, so rows in the texture become horizontal lines on the walls */
-      const LH = n / 64, pores = []; for (let i = 0; i < 70; i++) pores.push([rnd() * n, rnd() * n, 0.6 + rnd() * 1.1]);
+    if (f) {
+      /* the nozzle walks each 0.2 mm layer and jumps in or out by up to th at random points about pd apart. the height field below follows that path */
+      const LAY = 100, LH = n / LAY, H = new Float32Array(n * n), amp = Math.min(1, f.th / 0.5);
+      for (let r = 0; r < LAY; r++) { const xs = [0], hs = [rnd() * 2 - 1]; let x = 0; while (true) { x += f.pd * PX * (0.6 + rnd() * 0.8); if (x >= n - 1) break; xs.push(x); hs.push(rnd() * 2 - 1); } xs.push(n); hs.push(hs[0]);
+        let j = 0; for (let px = 0; px < n; px++) { while (xs[j + 1] < px) j++; const t = (px - xs[j]) / (xs[j + 1] - xs[j] || 1), off = hs[j] + (hs[j + 1] - hs[j]) * t;
+          for (let y = Math.round(r * LH); y < Math.round((r + 1) * LH); y++) { const ph = (y - r * LH) / LH; H[y * n + px] = off * amp + 0.18 * Math.sin(ph * Math.PI) + (rnd() - 0.5) * 0.06; } } }
+      const pores = kind === 'concrete' ? Array.from({ length: 60 }, () => [rnd() * n, rnd() * n, 0.6 + rnd() * 1.1]) : [];
       out = {
-        map: mk((g) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, n, n);
-          for (let i = 0; i < 70; i++) { const v = 236 + rnd() * 16 | 0; g.fillStyle = `rgba(${v},${v},${v},.16)`; g.beginPath(); g.arc(rnd() * n, rnd() * n, 18 + rnd() * 60, 0, 7); g.fill(); }
-          for (let i = 0; i < 26000; i++) { const v = 222 + rnd() * 33 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(rnd() * n | 0, rnd() * n | 0, 1, 1); }
-          for (let y = 0; y < n; y += LH) for (let x = 0; x < n; x += 32) { g.fillStyle = `rgba(0,0,0,${0.03 + rnd() * 0.02})`; g.fillRect(x, y | 0, 32, 1); }
-          pores.forEach((q) => { g.fillStyle = 'rgba(80,80,80,.6)'; g.beginPath(); g.arc(q[0], q[1], q[2], 0, 7); g.fill(); }); }),
-        bump: mk((g) => { const im = g.createImageData(n, n), d = im.data;
-          for (let y = 0; y < n; y++) { const ph = (y % LH) / LH, ridge = 128 + 18 * Math.cos(ph * 2 * Math.PI);
-            for (let x = 0; x < n; x++) { const v = Math.max(0, Math.min(255, ridge + (rnd() - 0.5) * 30)), i = (y * n + x) * 4; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; } }
-          g.putImageData(im, 0, 0); pores.forEach((q) => { g.fillStyle = '#202020'; g.beginPath(); g.arc(q[0], q[1], q[2], 0, 7); g.fill(); }); }), bs: 0.55, walls: true };
+        map: mk((g) => { const im = g.createImageData(n, n), d = im.data; for (let i = 0; i < n * n; i++) { const v = Math.max(0, Math.min(255, 245 + H[i] * 6)); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; } g.putImageData(im, 0, 0);
+          if (kind === 'concrete') { for (let i = 0; i < 60; i++) { const v = 236 + rnd() * 16 | 0; g.fillStyle = `rgba(${v},${v},${v},.16)`; g.beginPath(); g.arc(rnd() * n, rnd() * n, 18 + rnd() * 60, 0, 7); g.fill(); }
+            pores.forEach((q) => { g.fillStyle = 'rgba(80,80,80,.6)'; g.beginPath(); g.arc(q[0], q[1], q[2], 0, 7); g.fill(); }); } }),
+        bump: mk((g) => { const im = g.createImageData(n, n), d = im.data; for (let i = 0; i < n * n; i++) { const v = Math.max(0, Math.min(255, 128 + H[i] * 16)); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; } g.putImageData(im, 0, 0);
+          pores.forEach((q) => { g.fillStyle = '#202020'; g.beginPath(); g.arc(q[0], q[1], q[2], 0, 7); g.fill(); }); }), bs: 0.3, walls: true };
     }
     else out = {
       map: mk((g) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, n, n); g.fillStyle = '#ececec'; for (let i = 0; i < 40; i++) { g.globalAlpha = 0.25; g.beginPath(); g.arc(rnd() * n, rnd() * n, 20 + rnd() * 50, 0, 7); g.fill(); } g.globalAlpha = 1; for (let i = 0; i < 2200; i++) { const r = rnd(), v = r < 0.6 ? 15 + rnd() * 50 | 0 : r < 0.88 ? 110 + rnd() * 60 | 0 : 250; g.fillStyle = `rgba(${v},${v},${v},${0.7 + rnd() * 0.3})`; g.beginPath(); g.ellipse(rnd() * n, rnd() * n, 1.2 + rnd() * 3.6, 0.8 + rnd() * 2.4, rnd() * 3, 0, 7); g.fill(); } }),
       bump: mk((g) => noise(g, 9000, 95, 165, [1, 3])), bs: 0.6 };
-    TEXC[kind] = out; return out;
+    TEXC[key] = out; TEXK.push(key); if (TEXK.length > 10) { const old = TEXK.shift(), o = TEXC[old]; if (o) { o.map && o.map.dispose(); o.bump && o.bump.dispose(); } delete TEXC[old]; }
+    return out;
   }
   /* 1 on walls, 0 on roofs and floors (per triangle). used to keep roofs smoother than walls for concrete */
   function wallAttr(tris) { const n = tris.length / 3, w = new Float32Array(n);
@@ -214,7 +223,7 @@
       v.key = 'B' + key; while (v.group.children.length) { const o = v.group.children.pop(); o.geometry && o.geometry.dispose(); o.material && o.material.dispose(); }
       const box = new THREE.Box3(); B = { key, meshes: [], onPick, hover: null };
       bodies.forEach((b) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(b.tris, 3)); g.computeVertexNormals(); g.computeBoundingBox(); box.union(g.boundingBox); B.meshes.push({ id: b.id, g }); });
-      const s0 = box.getSize(new THREE.Vector3()), cell = Math.max(s0.x, s0.y, s0.z) / 10 || 1;
+      const s0 = box.getSize(new THREE.Vector3()), cell = opts.cell || Math.max(s0.x, s0.y, s0.z) / 10 || 1;
       B.plan = !!opts.plan; let zl = 0, zh = 1;
       if (B.plan) { const zs = []; let tot = 0; B.meshes.forEach((m) => { tot += m.g.attributes.position.count; }); const st = Math.max(1, Math.floor(tot / 50000));
         B.meshes.forEach((m) => { const a = m.g.attributes.position.array; for (let i = 2; i < a.length; i += 3 * st) zs.push(a[i]); }); zs.sort((x, y) => x - y);
@@ -267,5 +276,5 @@
     if (px === undefined) { B.tag.style.left = '50%'; B.tag.style.top = '8px'; B.tag.style.transform = 'translateX(-50%)'; }
     else { B.tag.style.transform = 'translate(-50%,-130%)'; B.tag.style.left = px + 'px'; B.tag.style.top = py + 'px'; } }
   window.addEventListener('resize', draw);
-  window.M3 = { load, mount, mountBodies, hoverBody, fitTop, zoomBy };
+  window.M3 = { load, mount, mountBodies, hoverBody, fitTop, zoomBy, setFz };
 })();

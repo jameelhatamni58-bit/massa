@@ -7,7 +7,7 @@ const H=window.MASSA_HOOK,{S,SC,TABOF,PR,esc,fmt,fmtD,svg,leftTxt,daysLeft,add,T
 const render=()=>H.get('render')();
 const sb=supabase.createClient(MASSA_CFG.url,MASSA_CFG.key);
 window.MASSA_LIVE=true;
-{const st=document.createElement('style');st.textContent='.jumps,.side,.disclaim{display:none!important}';document.head.appendChild(st)}
+{const st=document.createElement('style');st.textContent='.jumps,.side,.disclaim,.wrap>h1,.wrap>.lead{display:none!important}';document.head.appendChild(st)}
 
 /* ---------- מצב ---------- */
 const L={ready:false,user:null,prof:null,login:{step:'email',email:'',err:'',busy:false,sentAt:0},pf:{err:'',busy:false},rows:[],chan:null,busy:''};
@@ -71,7 +71,7 @@ SC.profile=()=>{const p=L.prof||{},first=needProfile(),f=L.pf;
   <button class="btn" type="submit" ${f.busy?'disabled':''}>${f.busy?'שומרים…':first?'שמירה והמשך':'שמירה'}</button></form>`}};
 SC.home=()=>{const act=S.orders.filter(o=>o.state!=='past');
  const list=act.length?`<div class="sec-t">ההזמנות שלך</div><div class="list">${act.map(o=>`<button ${o.state==='active'?`data-trackid="${o.id}"`:'data-tab="orders"'}><span>${esc(o.name)}<small>#${o.id} · ${esc(stLine(o))}</small></span><span>←</span></button>`).join('')}</div>`
-  :`<div class="empty" style="padding:22px 6px"><p style="margin:0 0 6px"><b>עוד אין הזמנות פעילות</b></p><p class="sub" style="margin:0">להזמנה חדשה לוחצים על <b>+</b> בסרגל למטה.</p></div>`;
+  :`<div class="empty" style="padding:22px 6px"><p style="margin:0"><b>עוד אין הזמנות פעילות</b></p></div>`;
  return {body:`<div class="hm"><h2 class="hm-t" style="margin:0!important">שלום${firstName()?', '+esc(firstName()):''}</h2>
  <div class="hm-d" style="margin:22px 0 4px"><div class="lbl" style="text-align:center">תאריך הגשה</div><button class="field big dlb" data-dlopen="1">${svg('cal',18)}<span class="${S.deadline?'':'ph0'}">${S.deadline?fmtD(S.deadline):'בחר/י תאריך הגשה'}</span></button>${S.deadline?`<div class="hm-left" style="justify-content:center"><i></i>${leftTxt(daysLeft())}</div>`:''}</div>
  ${list}
@@ -121,8 +121,16 @@ H.set('render',function(){
  else if(S.scr==='login'){S.hist=[];S.scr='home'}
  _render();
  if(S.scr==='track')clearInterval(S.timer);
+ if(S.scr==='home'&&L.user&&!needProfile()&&!S.orders.some(o=>o.state!=='past'))startHint();
  const f=document.getElementById(S.scr==='login'?(L.login.step==='code'?'lgc':'lge'):'');if(f&&!L.login.busy)f.focus()});
 
+/* חץ עדין אל "הזמנה חדשה" כשעוד אין הזמנות */
+{const st=document.createElement('style');st.textContent='.mhint{position:absolute;z-index:5;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:2px;color:#F26B38;font-size:13px;font-weight:700;transform:translateX(50%)}.mhint svg{animation:mhb 1.4s ease-in-out 4}@keyframes mhb{0%,100%{transform:translateY(0)}50%{transform:translateY(7px)}}@media (prefers-reduced-motion:reduce){.mhint svg{animation:none}}';document.head.appendChild(st)}
+function startHint(){const sc=document.getElementById('screen'),b=sc&&sc.querySelector('.nav [data-tab="a_upload"]');if(!b)return;
+ if(getComputedStyle(sc).position==='static')sc.style.position='relative';
+ const r=sc.getBoundingClientRect(),q=b.getBoundingClientRect(),h=document.createElement('div');h.className='mhint';h.setAttribute('aria-hidden','true');
+ h.innerHTML='<span>מתחילים כאן</span><svg width="26" height="34" viewBox="0 0 26 34" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2v28M5 22l8 9 8-9"/></svg>';
+ h.style.right=(r.right-(q.left+q.width/2))+'px';h.style.bottom=(r.bottom-q.top+4)+'px';sc.appendChild(h)}
 /* ---------- סיכום: כתובת למשלוח ---------- */
 const _aPay=H.get('aPayHTML');
 H.set('aPayHTML',function(){let h=_aPay();if(S.a.recv==='ship')h+=`<div class="lbl">כתובת למשלוח</div><div class="field big"><input id="shipaddr" autocomplete="street-address" maxlength="200" placeholder="רחוב, מספר, עיר" value="${esc(S.a.shipAddr||'')}" aria-label="כתובת למשלוח" style="width:100%"></div>`;return h});
@@ -134,7 +142,7 @@ function specOf(){const a=S.a,e=aEst(),B=aBodies(),T=aTotals();
  const bodies=B.slice(0,600).map(b=>{const l=lk(b.id);return {name:b.name,layer:b.layerName||'',color:l.c,texture:l.t}});
  const rr=reviewRows().map(r=>[r[0],String(r[1]).replace(/<[^>]*>/g,'')]);
  return {kind:a.kind,file:a.file,scale:a.scale,mat:'PLA',finish:'מאט',summary:rr,bodies,bodies_total:B.length,
-  colors:usedCols(),textures:Object.keys(usedTex()),day:a.day,split:!!a.split,recv:a.recv||'pickup',ship_zone:a.recv==='ship'?(a.shipZone==='other'?'other':'haifa'):null,
+  colors:usedCols(),textures:Object.keys(usedTex()),fuzzy:Object.fromEntries(Object.keys(usedTex()).filter(k=>k==='rough'||k==='concrete').map(k=>[k,Object.assign({rough:{th:0.1,pd:0.2,mode:'contour'},concrete:{th:0.25,pd:0.4,mode:'contour'}}[k],(a.fz||{})[k]||{})])),day:a.day,split:!!a.split,recv:a.recv||'pickup',ship_zone:a.recv==='ship'?(a.shipZone==='other'?'other':'haifa'):null,
   fix:a.fix||null,fix_manual:!!a.fixManual,layers:a.model&&a.sel?a.sel.map(i=>a.model.layers[i]&&a.model.layers[i].name):null,
   crop:a.cshape?{shape:a.cshape}:a.crect?{rect:a.crect}:null,deleted:(a.delStack||[]).length,
   plot:a.plotMode==='extract'?{keep_existing:a.keepExisting!==false,alts:(a.alts||[]).length,summary:(rr.find(r=>r[0]==='מגרש')||[])[1]||''}:null,
