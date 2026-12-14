@@ -138,6 +138,22 @@
   /* Fuzzy Skin settings per texture, in print millimetres (as in Bambu Studio): th = thickness (how deep), pd = point distance (how far apart) */
   let FZ = { rough: { th: 0.1, pd: 0.2 }, concrete: { th: 0.25, pd: 0.4 } }; const TEXK = [];
   function setFz(o) { if (o) ['rough', 'concrete'].forEach((k) => { if (o[k]) FZ[k] = { th: +o[k].th, pd: +o[k].pd }; }); if (B) applyLook(); }
+  /* height field of a Fuzzy Skin wall: the nozzle walks each 0.2 mm layer and jumps in or out by up to th at random points about pd apart */
+  const FZF = {};
+  function fzField(kind) { const f = FZ[kind], key = kind + '|' + f.th + '|' + f.pd; if (FZF[key]) return FZF[key];
+    const n = 512, PX = n / 20, LAY = 100, LH = n / LAY, H = new Float32Array(n * n), amp = Math.min(1, f.th / 0.5); let seed = kind === 'concrete' ? 5 : 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let r = 0; r < LAY; r++) { const xs = [0], hs = [rnd() * 2 - 1]; let x = 0; while (true) { x += f.pd * PX * (0.6 + rnd() * 0.8); if (x >= n - 1) break; xs.push(x); hs.push(rnd() * 2 - 1); } xs.push(n); hs.push(hs[0]);
+      let j = 0; for (let px = 0; px < n; px++) { while (xs[j + 1] < px) j++; const t = (px - xs[j]) / (xs[j + 1] - xs[j] || 1), off = hs[j] + (hs[j + 1] - hs[j]) * t;
+        for (let y = Math.round(r * LH); y < Math.round((r + 1) * LH); y++) { const ph = (y - r * LH) / LH; H[y * n + px] = off * amp + 0.18 * Math.sin(ph * Math.PI) + (rnd() - 0.5) * 0.06; } } }
+    const pores = kind === 'concrete' ? Array.from({ length: 60 }, () => [rnd() * n, rnd() * n, 0.6 + rnd() * 1.1]) : [];
+    const keys = Object.keys(FZF); if (keys.length > 10) delete FZF[keys[0]]; return (FZF[key] = { H, pores, n }); }
+  /* close-up sample of the wall, drawn flat with light from the top left: what the texture looks like up close */
+  function fzSwatch(kind, cv, hex) { if (!FZ[kind] || !cv) return; const F = fzField(kind), H = F.H, n = F.n, g = cv.getContext('2d'), W = cv.width, Hh = cv.height, im = g.createImageData(W, Hh), d = im.data;
+    const c = parseInt((hex || '#f5f5f2').slice(1), 16), cr = c >> 16 & 255, cg = c >> 8 & 255, cb = c & 255, sx = 307 / W, sy = 115 / Hh, K = 3.2;
+    const at = (x, y) => H[((y % n) + n) % n * n + (((x % n) + n) % n)];
+    for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) { const X = Math.floor(x * sx), Y = Math.floor(y * sy), dx = (at(X + 1, Y) - at(X - 1, Y)) * K, dy = (at(X, Y + 1) - at(X, Y - 1)) * K;
+      const L = Math.hypot(dx, dy, 1), sh = Math.max(0.35, Math.min(1.15, 0.72 + 0.5 * ((-dx * -0.5 + -dy * -0.6 + 0.62) / L - 0.62))), i = (y * W + x) * 4; d[i] = cr * sh; d[i + 1] = cg * sh; d[i + 2] = cb * sh; d[i + 3] = 255; }
+    g.putImageData(im, 0, 0); g.fillStyle = 'rgba(40,40,40,.55)'; F.pores.forEach((q) => { const x = q[0] / sx, y = q[1] / sy; if (x < W && y < Hh) { g.beginPath(); g.arc(x, y, q[2] / sx * 1.2, 0, 7); g.fill(); } }); }
   /* one texture tile = 20 mm of the printed model (opts.cell gives the tile size in model units), so layer lines and bumps keep their real size */
   function texCanvas(kind) {
     const f = FZ[kind], key = kind + (f ? '|' + f.th + '|' + f.pd : ''); if (TEXC[key]) return TEXC[key]; const THREE = window.THREE, n = 512, PX = n / 20;
@@ -146,12 +162,7 @@
     const noise = (g, cells, lo, hi, sz) => { g.fillStyle = '#808080'; g.fillRect(0, 0, n, n); for (let i = 0; i < cells; i++) { const v = lo + rnd() * (hi - lo) | 0, w = sz[0] + rnd() * (sz[1] - sz[0]); g.fillStyle = `rgb(${v},${v},${v})`; g.beginPath(); g.arc(rnd() * n, rnd() * n, w, 0, 7); g.fill(); } };
     let out;
     if (f) {
-      /* the nozzle walks each 0.2 mm layer and jumps in or out by up to th at random points about pd apart. the height field below follows that path */
-      const LAY = 100, LH = n / LAY, H = new Float32Array(n * n), amp = Math.min(1, f.th / 0.5);
-      for (let r = 0; r < LAY; r++) { const xs = [0], hs = [rnd() * 2 - 1]; let x = 0; while (true) { x += f.pd * PX * (0.6 + rnd() * 0.8); if (x >= n - 1) break; xs.push(x); hs.push(rnd() * 2 - 1); } xs.push(n); hs.push(hs[0]);
-        let j = 0; for (let px = 0; px < n; px++) { while (xs[j + 1] < px) j++; const t = (px - xs[j]) / (xs[j + 1] - xs[j] || 1), off = hs[j] + (hs[j + 1] - hs[j]) * t;
-          for (let y = Math.round(r * LH); y < Math.round((r + 1) * LH); y++) { const ph = (y - r * LH) / LH; H[y * n + px] = off * amp + 0.18 * Math.sin(ph * Math.PI) + (rnd() - 0.5) * 0.06; } } }
-      const pores = kind === 'concrete' ? Array.from({ length: 60 }, () => [rnd() * n, rnd() * n, 0.6 + rnd() * 1.1]) : [];
+      const F = fzField(kind), H = F.H, pores = F.pores;
       out = {
         map: mk((g) => { const im = g.createImageData(n, n), d = im.data; for (let i = 0; i < n * n; i++) { const v = Math.max(0, Math.min(255, 245 + H[i] * 6)); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; } g.putImageData(im, 0, 0);
           if (kind === 'concrete') { for (let i = 0; i < 60; i++) { const v = 236 + rnd() * 16 | 0; g.fillStyle = `rgba(${v},${v},${v},.16)`; g.beginPath(); g.arc(rnd() * n, rnd() * n, 18 + rnd() * 60, 0, 7); g.fill(); }
@@ -276,5 +287,5 @@
     if (px === undefined) { B.tag.style.left = '50%'; B.tag.style.top = '8px'; B.tag.style.transform = 'translateX(-50%)'; }
     else { B.tag.style.transform = 'translate(-50%,-130%)'; B.tag.style.left = px + 'px'; B.tag.style.top = py + 'px'; } }
   window.addEventListener('resize', draw);
-  window.M3 = { load, mount, mountBodies, hoverBody, fitTop, zoomBy, setFz };
+  window.M3 = { load, mount, mountBodies, hoverBody, fitTop, zoomBy, setFz, fzSwatch };
 })();
