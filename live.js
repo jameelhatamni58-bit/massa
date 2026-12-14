@@ -1,0 +1,214 @@
+/* מסה | MASSA — חיבור צד הסטודנטית ל-Supabase.
+   הקובץ נטען אחרי הקוד הראשי של index.html, ופועל רק כשיש config.js (באתר האמיתי).
+   בלי config.js (למשל באב-טיפוס) האפליקציה נשארת במצב הדגמה. */
+(function(){
+if(!window.MASSA_CFG||!window.supabase||!window.MASSA_HOOK)return;
+const H=window.MASSA_HOOK,{S,SC,TABOF,PR,esc,fmt,fmtD,svg,leftTxt,daysLeft,add,TODAY,aLines,sum,aEst,cutPlan,aParts,aExtra,aBodies,lk,reviewRows,rInfo,usedCols,usedTex,aTotals,go}=H;
+const render=()=>H.get('render')();
+const sb=supabase.createClient(MASSA_CFG.url,MASSA_CFG.key);
+window.MASSA_LIVE=true;
+{const st=document.createElement('style');st.textContent='.jumps,.side,.disclaim{display:none!important}';document.head.appendChild(st)}
+
+/* ---------- מצב ---------- */
+const L={ready:false,user:null,prof:null,login:{step:'email',email:'',err:'',busy:false,sentAt:0},pf:{err:'',busy:false},rows:[],chan:null,busy:''};
+S.orders=[];S.plots=[];S.points=0;S.path=0;S.deadline=null;S.scr='home';
+TABOF.login='home';TABOF.profile='home';
+const PHONE_RE=/^(?:\+972|0)(?:5\d|[2-4]|[89]|7\d)\d{7}$/;
+const normPhone=v=>String(v||'').replace(/[\s\-()]/g,'');
+const needProfile=()=>!L.prof||!(L.prof.full_name||'').trim()||!(L.prof.phone||'').trim();
+const firstName=()=>((L.prof&&L.prof.full_name)||'').trim().split(/\s+/)[0]||'';
+
+/* ---------- סטטוסים ---------- */
+const ST={unpaid:'ממתינה לתשלום',urgent:'בקשה דחופה · ממתינה לאישור נציג',paywait:'ממתינה לאישור התשלום',fix:'צריך לתקן את הקובץ',queued:'בתור להדפסה',printing:'בהדפסה',finishing:'ניקוי והכנה לאיסוף',ready:'מוכן לאיסוף',shipped:'נשלח אלייך',delivered:'התקבל',failed:'הייתה תקלה בהדפסה',cancelled:'בוטלה'};
+const ACTIVE=['queued','printing','finishing','ready','shipped','failed'];
+const stLine=o=>{const r=o.db;if(r.status==='printing')return `בהדפסה ${Math.min(99,r.print_progress||0)}%`;return ST[r.status]||r.status};
+function mapRow(r){
+ const st=r.status,state=['unpaid','paywait','urgent','fix'].includes(st)?st:ACTIVE.includes(st)?'active':'past';
+ const when=r.delivered_at||r.cancelled_at;
+ return {id:r.id,name:r.name,ext:(r.file_name||'').split('.').pop()||'3D',price:r.price,earn:r.earn_points,redeem:r.redeem_points>0,recv:r.recv,parts:r.parts,arr:r.ready_date||r.due_date,
+  state,status:st,db:r,fixes:[r.staff_note||'הנציג ישלח לך פרטים'],meta:st==='cancelled'?`בוטלה${when?' · '+fmt(when.slice(0,10)):''}`:st==='delivered'?`התקבל${when?' · '+fmt(when.slice(0,10)):''}`:''};
+}
+const isReady=o=>o.db&&['ready','shipped'].includes(o.db.status);
+
+/* ---------- טעינה ---------- */
+async function loadProfile(){const {data}=await sb.from('profiles').select('*').eq('id',L.user.id).maybeSingle();L.prof=data||null;
+ S.points=L.prof?L.prof.points:0;S.deadline=L.prof&&L.prof.deadline||null}
+async function loadOrders(){const {data,error}=await sb.from('orders').select('*').eq('student_id',L.user.id).order('created_at',{ascending:false});
+ if(error)return;L.rows=data||[];S.orders=L.rows.map(mapRow);
+ S.path=Math.max(S.points,L.rows.filter(r=>r.status==='delivered').reduce((s,r)=>s+(r.earn_points||0),0));
+ if(S.track&&S.track.id){const o=S.orders.find(x=>x.id===S.track.id);if(o)syncTrack(o)}}
+async function loadPricing(){const {data}=await sb.from('settings').select('key,value').eq('key','pricing').maybeSingle();const p=data&&data.value;if(!p)return;
+ if(p.open_fee!=null)PR.open=+p.open_fee;if(p.per_gram!=null)PR.gram=+p.per_gram;if(p.per_hour!=null)PR.hour=+p.per_hour;if(p.extra_color!=null)PR.color=+p.extra_color;
+ if(p.ship_haifa!=null)PR.ship.haifa=+p.ship_haifa;if(p.ship_other!=null)PR.ship.other=+p.ship_other}
+function subscribe(){if(L.chan)sb.removeChannel(L.chan);
+ L.chan=sb.channel('my-orders').on('postgres_changes',{event:'*',schema:'public',table:'orders',filter:'student_id=eq.'+L.user.id},async()=>{await loadOrders();await loadProfile();if(['home','orders','track','a_bit'].includes(S.scr))render()}).subscribe()}
+async function onSession(sess){
+ const was=L.user&&L.user.id,nid=sess?sess.user.id:null;if(nid&&L.loading===nid)return;L.user=sess?sess.user:null;
+ if(!L.user){L.prof=null;S.orders=[];S.points=0;S.deadline=null;if(L.chan){sb.removeChannel(L.chan);L.chan=null}L.ready=true;S.hist=[];S.scr='login';render();return}
+ if(was===L.user.id&&L.ready)return;
+ L.loading=nid;try{await Promise.all([loadProfile(),loadPricing()]);await loadOrders();subscribe()}finally{L.loading=null}L.ready=true;
+ if(S.scr==='login'){S.hist=[];S.scr='home'}render()}
+
+/* ---------- מסכים ---------- */
+SC.login=()=>{const g=L.login;
+ if(g.step==='code')return {title:'הקלדת הקוד',sub:`שלחנו קוד ל-<b dir="ltr">${esc(g.email)}</b>. אם לא הגיע תוך דקה, כדאי לבדוק גם בספאם.`,body:`<form id="lgcode" novalidate>
+  <div class="lbl">קוד מהמייל</div><div class="field big"><input id="lgc" inputmode="numeric" autocomplete="one-time-code" dir="ltr" maxlength="10" placeholder="12345678" aria-label="קוד מהמייל" style="letter-spacing:6px;text-align:center;font-size:22px;width:100%"></div>
+  ${g.err?`<div class="banner err" role="alert">${g.err}</div>`:''}
+  <button class="btn" type="submit" ${g.busy?'disabled':''}>${g.busy?'בודקים…':'כניסה'}</button></form>
+  <div class="row2" style="margin-top:10px"><button class="lnk" data-lgresend="1">לא הגיע? שליחה שוב</button><button class="lnk" data-lgback="1">שינוי מייל</button></div>`};
+ return {title:'כניסה למסה',sub:'בלי סיסמה: נשלח לך קוד כניסה למייל.',body:`<form id="lgmail" novalidate>
+  <div class="lbl">מייל</div><div class="field big"><input id="lge" type="email" dir="ltr" autocomplete="email" inputmode="email" placeholder="name@gmail.com" aria-label="מייל" value="${esc(g.email)}" style="width:100%"></div>
+  ${g.err?`<div class="banner err" role="alert">${g.err}</div>`:''}
+  <button class="btn" type="submit" ${g.busy?'disabled':''}>${g.busy?'שולחים…':'שליחת קוד'}</button></form>
+  <p class="sub" style="font-size:13px;margin-top:14px">בכניסה מטלפון של חבר: החבר יוצא מהחשבון שלו בתפריט, ואת נכנסת עם המייל שלך. בסוף לוחצים "יציאה".</p>`};
+};
+SC.profile=()=>{const p=L.prof||{},first=needProfile(),f=L.pf;
+ return {title:first?'עוד רגע מתחילים':'פרופיל',sub:first?'פעם אחת בלבד. כך נדע למי שייכת ההזמנה ואיך ליצור איתך קשר כשהמודל מוכן.':`<span dir="ltr">${esc(L.user?L.user.email:'')}</span>`,body:`<form id="pfform" novalidate>
+  <div class="lbl">שם מלא</div><div class="field big"><input id="pfn" autocomplete="name" maxlength="80" value="${esc(f.n!=null?f.n:p.full_name||'')}" aria-label="שם מלא" style="width:100%"></div>
+  <div class="lbl">טלפון נייד</div><div class="field big"><input id="pfp" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" maxlength="16" placeholder="050-1234567" value="${esc(f.p!=null?f.p:p.phone||'')}" aria-label="טלפון נייד" style="width:100%"></div>
+  <p class="sub" style="font-size:13px;margin:4px 0 10px">משמש רק ליצירת קשר על ההזמנות שלך.</p>
+  ${f.err?`<div class="banner err" role="alert">${f.err}</div>`:''}
+  <button class="btn" type="submit" ${f.busy?'disabled':''}>${f.busy?'שומרים…':first?'שמירה והמשך':'שמירה'}</button></form>`}};
+SC.home=()=>{const act=S.orders.filter(o=>o.state!=='past');
+ const list=act.length?`<div class="sec-t">ההזמנות שלך</div><div class="list">${act.map(o=>`<button ${o.state==='active'?`data-trackid="${o.id}"`:'data-tab="orders"'}><span>${esc(o.name)}<small>#${o.id} · ${esc(stLine(o))}</small></span><span>←</span></button>`).join('')}</div>`
+  :`<div class="empty" style="padding:22px 6px"><p style="margin:0 0 6px"><b>עוד אין הזמנות פעילות</b></p><p class="sub" style="margin:0">להזמנה חדשה לוחצים על <b>+</b> בסרגל למטה.</p></div>`;
+ return {body:`<div class="hm"><h2 class="hm-t" style="margin:0!important">שלום${firstName()?', '+esc(firstName()):''}</h2>
+ <div class="hm-d" style="margin:22px 0 4px"><div class="lbl" style="text-align:center">תאריך הגשה</div><button class="field big dlb" data-dlopen="1">${svg('cal',18)}<span class="${S.deadline?'':'ph0'}">${S.deadline?fmtD(S.deadline):'בחר/י תאריך הגשה'}</span></button>${S.deadline?`<div class="hm-left" style="justify-content:center"><i></i>${leftTxt(daysLeft())}</div>`:''}</div>
+ ${list}
+ <div class="list" style="margin-top:12px"><button data-go="path"><span>המועדון שלי<small>${S.points} נקודות למימוש</small></span><span>←</span></button></div></div>`,side:['האזור האישי','מסך הבית אחרי כניסה: תאריך ההגשה (נשמר בחשבון), ההזמנות הפעילות והנקודות. התחלת הזמנה מהסרגל התחתון.','']}};
+const _menu=SC.menu;
+SC.menu=()=>{const m=_menu();const p=L.prof||{};
+ m.body=`<div class="box" style="margin-bottom:12px"><b>${esc(p.full_name||'')}</b><div class="sub" style="margin:2px 0 8px" dir="ltr">${esc(L.user?L.user.email:'')}</div><div class="row2"><button class="btn sec sm" data-go="profile">עריכת פרופיל</button><button class="btn sec sm" data-logout="1">יציאה</button></div></div>`+m.body.replace(/<button data-info="פרופיל">[\s\S]*?<\/button>/,'');
+ return m};
+const _orders=SC.orders;
+SC.orders=()=>{const O=S.orders,B=(t,attr,sec)=>`<button class="btn ${sec?'sec':''} sm" ${attr}>${t}</button>`;
+ const card=(o,status,acts,hi)=>`<div class="ocard ${hi?'hi':''}"><div class="oth" aria-hidden="true">${esc((o.ext||'3D').toUpperCase())}</div><div class="oin"><b>${esc(o.name)}</b><small>#${o.id} · ${o.price} ₪</small><div class="ost">${status}</div>${acts?`<div class="oact">${acts}</div>`:''}</div></div>`;
+ let h='';
+ const ready=O.filter(isReady);if(ready.length)h+=`<div class="sec-t">מוכן</div>`+ready.map(o=>card(o,o.status==='shipped'?'נשלח אלייך':`בניין סגו, חוות המחשבים, קומה 2${o.arr?' · נשמר עד '+fmt(add(o.arr,14)):''}`,B(o.status==='shipped'?'מעקב':'פרטי איסוף',`data-trackid="${o.id}"`),true)).join('');
+ const pend=O.filter(o=>['unpaid','paywait','urgent','fix'].includes(o.state));
+ if(pend.length)h+=`<div class="sec-t">ממתינות לפעולה</div>`+pend.map(o=>o.state==='fix'?card(o,`צריך לתקן את הקובץ · ${esc(o.fixes[0])}`,B('ביטול הזמנה',`data-cancelord="${o.id}"`,1)):card(o,o.state==='urgent'?'בקשה דחופה · ממתינה לאישור נציג. משלמים רק אחרי אישור.':o.state==='paywait'?'ממתינה לאישור התשלום · אפשר לבטל בלי עלות':'ממתינה לתשלום · אפשר לבטל בלי עלות',(o.state==='unpaid'?B('לתשלום בביט',`data-paybit="${o.id}"`):'')+B('ביטול הזמנה',`data-cancelord="${o.id}"`,1))).join('');
+ const act=O.filter(o=>o.state==='active'&&!isReady(o));
+ if(act.length)h+=`<div class="sec-t">בהדפסה</div>`+act.map(o=>card(o,`${esc(stLine(o))}${o.arr?` · ${o.recv==='ship'?'יגיע עד':'מוכן לאיסוף'} ${fmt(o.arr)}`:''}`,B('מעקב',`data-trackid="${o.id}"`))).join('');
+ const past=O.filter(o=>o.state==='past');
+ if(past.length)h+=`<div class="sec-t">הזמנות קודמות</div>`+past.map(o=>card(o,esc(o.meta),o.status==='delivered'?B('פרטים',`data-trackid="${o.id}"`,1):'')).join('');
+ if(!O.length)h=`<div class="empty"><p>עוד אין הזמנות.</p><button class="btn" data-tab="a_upload">הזמנה חדשה</button></div>`;
+ return {title:'ההזמנות שלי',body:h,side:['ההזמנות שלי','ההזמנות האמיתיות מהמערכת, מתעדכנות בזמן אמת.','']}};
+function syncTrack(o){const r=o.db;
+ S.track=Object.assign(S.track&&S.track.id===o.id?S.track:{},{name:o.name,arrive:o.arr||add(TODAY,4),recv:o.recv,parts:o.parts,id:o.id,got:r.status==='delivered'?(r.delivered_at||'').slice(0,10)||TODAY:null});
+ S.failed=r.status==='failed';
+ S.prog=['ready','shipped','delivered'].includes(r.status)?100:r.status==='finishing'?99:r.status==='printing'||r.status==='failed'?Math.min(98,r.print_progress||0):0;
+ if(S.track.got&&r.product_rating&&!S.qstars)S.qstars=r.product_rating}
+const _track=SC.track;
+SC.track=()=>{const o=S.track&&S.orders.find(x=>x.id===S.track.id);if(o)syncTrack(o);const t=_track();
+ if(o){const r=o.db;t.sub+=` · ${esc(ST[r.status]||'')}`;if(r.status==='failed'&&r.failure_note)t.body=t.body.replace('<ul class="steps">',`<p class="sub">מה קרה: ${esc(r.failure_note)}</p><ul class="steps">`)}
+ t.body=t.body.replace(/<div class="ph" style="height:90px">תמונה חיה מהמדפסת<\/div>/,'').replace(/<button class="lnk" data-chat="1"[^>]*>[^<]*<\/button>/g,'');
+ if(S.prog<100)t.foot='';
+ if(S.failed&&o&&o.db.status!=='failed')S.failed=false;
+ return t};
+const _fb=SC.feedback;SC.feedback=()=>{const t=_fb();t.body=t.body.replace('<textarea','<textarea id="fbtext"');return t};
+
+/* ---------- מעטפת ורינדור ---------- */
+const _shell=H.get('shell');
+H.set('shell',function(sc){let h=_shell(sc);
+ if(S.scr==='login'||(S.scr==='profile'&&needProfile()))h=h.replace(/<nav class="nav">[\s\S]*?<\/nav>/,'').replace(/<button class="ib" data-go="menu"[\s\S]*?<\/button>/,'').replace(/<button class="ib" data-back="1"[^>]*>→<\/button>/,'');
+ if(L.busy)h+=`<div class="toast" role="status" style="bottom:120px">${L.busy}</div>`;
+ return h});
+const _render=H.get('render');
+H.set('render',function(){
+ if(!L.ready){document.getElementById('screen').innerHTML='<div class="body" style="display:flex;align-items:center;justify-content:center;height:100%"><p class="sub">טוענים…</p></div>';return}
+ if(!L.user){if(S.scr!=='login'){S.hist=[];S.scr='login'}}
+ else if(needProfile()&&S.scr!=='profile'){S.hist=[];S.scr='profile'}
+ else if(S.scr==='login'){S.hist=[];S.scr='home'}
+ _render();
+ if(S.scr==='track')clearInterval(S.timer);
+ const f=document.getElementById(S.scr==='login'?(L.login.step==='code'?'lgc':'lge'):'');if(f&&!L.login.busy)f.focus()});
+
+/* ---------- סיכום: כתובת למשלוח ---------- */
+const _aPay=H.get('aPayHTML');
+H.set('aPayHTML',function(){let h=_aPay();if(S.a.recv==='ship')h+=`<div class="lbl">כתובת למשלוח</div><div class="field big"><input id="shipaddr" autocomplete="street-address" maxlength="200" placeholder="רחוב, מספר, עיר" value="${esc(S.a.shipAddr||'')}" aria-label="כתובת למשלוח" style="width:100%"></div>`;return h});
+document.addEventListener('input',e=>{if(e.target.id==='shipaddr')S.a.shipAddr=e.target.value});
+
+/* ---------- שליחת הזמנה אמיתית ---------- */
+function gz(u8){return new Promise((res,rej)=>fflate.gzip(u8,{level:6},(err,out)=>err?rej(err):res(out)))}
+function specOf(){const a=S.a,e=aEst(),B=aBodies(),T=aTotals();
+ const bodies=B.slice(0,600).map(b=>{const l=lk(b.id);return {name:b.name,layer:b.layerName||'',color:l.c,texture:l.t}});
+ const rr=reviewRows().map(r=>[r[0],String(r[1]).replace(/<[^>]*>/g,'')]);
+ return {kind:a.kind,file:a.file,scale:a.scale,mat:'PLA',finish:'מאט',summary:rr,bodies,bodies_total:B.length,
+  colors:usedCols(),textures:Object.keys(usedTex()),day:a.day,split:!!a.split,recv:a.recv||'pickup',ship_zone:a.recv==='ship'?(a.shipZone==='other'?'other':'haifa'):null,
+  fix:a.fix||null,fix_manual:!!a.fixManual,layers:a.model&&a.sel?a.sel.map(i=>a.model.layers[i]&&a.model.layers[i].name):null,
+  crop:a.cshape?{shape:a.cshape}:a.crect?{rect:a.crect}:null,deleted:(a.delStack||[]).length,
+  plot:a.plotMode==='extract'?{keep_existing:a.keepExisting!==false,alts:(a.alts||[]).length,summary:(rr.find(r=>r[0]==='מגרש')||[])[1]||''}:null,
+  est:{grams:Math.round(T.g),hours:T.h,parts:e?cutPlan(a,a.scale).parts+aExtra().parts:aParts().length}}}
+H.set('payA',async function(){const a=S.a,l=aLines(),tot=sum(l),urg=a.day&&rInfo(a.day).urgent;
+ if(L.busy)return;
+ if(!a.src){S.toast='לא נמצא קובץ. צריך להעלות אותו שוב';render();return}
+ if(a.recv==='ship'&&!(a.shipAddr||'').trim()){S.toast='צריך לכתוב כתובת למשלוח';render();const i=document.getElementById('shipaddr');if(i)i.focus();return}
+ try{
+  L.busy='מכינים את הקובץ…';render();
+  const raw=new Uint8Array(a.buf||await a.src.arrayBuffer());const z=await gz(raw);
+  if(z.byteLength>50*1024*1024){L.busy='';S.toast='הקובץ גדול מדי לשליחה גם אחרי דחיסה (מעל 50 מגה-בייט). כדאי לייצא רק את השכבות שמדפיסים';render();return}
+  L.busy='שולחים את הקובץ…';render();
+  const ext=(a.file||'').split('.').pop().toLowerCase().replace(/[^a-z0-9]/g,'')||'bin';
+  const path=`${L.user.id}/${Date.now()}.${ext}.gz`;
+  const up=await sb.storage.from('models').upload(path,z,{contentType:'application/gzip',upsert:false});
+  if(up.error)throw up.error;
+  L.busy='שומרים את ההזמנה…';render();
+  const sp=specOf(),T=aTotals();
+  const {data:id,error}=await sb.rpc('create_order',{p:{name:`מודל · ${a.file}`,file_path:path,file_name:a.file,scale:a.scale,spec:sp,lines:l,price:tot,
+   redeem_points:a.redeem?S.points:0,earn_points:Math.round(tot*0.05),est_grams:Math.round(T.g),est_hours:T.h,parts:sp.est.parts,recv:a.recv||'pickup',
+   ship_address:a.recv==='ship'?a.shipAddr.trim():null,due_date:a.day,urgent:!!urg}});
+  if(error)throw error;
+  await loadOrders();L.busy='';S.hist=[];
+  if(urg){S.toast='הבקשה הדחופה נשלחה · נציג יחזור אלייך';S.scr='orders'}else{S.payId=id;S.scr='a_bit'}
+  render();
+ }catch(err){console.error(err);L.busy='';S.toast='השליחה לא הצליחה. כדאי לבדוק את החיבור לאינטרנט ולנסות שוב';render()}});
+
+/* ---------- פעולות ---------- */
+async function rpc(name,args,ok){L.busy='רגע…';render();const {data,error}=await sb.rpc(name,args);L.busy='';
+ if(error){S.toast='הפעולה לא הצליחה. נסי שוב';render();return null}await loadOrders();await loadProfile();if(ok)ok(data);render();return data}
+async function sendCode(){const g=L.login,em=g.email.trim().toLowerCase();
+ if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)){g.err='צריך כתובת מייל מלאה, למשל name@gmail.com';render();return}
+ g.email=em;g.busy=true;g.err='';render();
+ const {error}=await sb.auth.signInWithOtp({email:em,options:{emailRedirectTo:location.origin+location.pathname,shouldCreateUser:true}});
+ g.busy=false;
+ if(error){g.err=/rate|seconds|limit/i.test(error.message)?'נשלחו כבר כמה קודים. כדאי לחכות דקה ולנסות שוב.':'לא הצלחנו לשלוח קוד. כדאי לבדוק את הכתובת ולנסות שוב.';render();return}
+ g.step='code';g.sentAt=Date.now();render()}
+document.addEventListener('submit',async e=>{const f=e.target;
+ if(f.id==='lgmail'){e.preventDefault();L.login.email=document.getElementById('lge').value;sendCode();return}
+ if(f.id==='lgcode'){e.preventDefault();const g=L.login,c=document.getElementById('lgc').value.replace(/\D/g,'');
+  if(c.length<6){g.err='צריך להקליד את כל הספרות מהמייל';render();return}
+  g.busy=true;g.err='';render();
+  const {data,error}=await sb.auth.verifyOtp({email:g.email,token:c,type:'email'});g.busy=false;
+  if(error){g.err='הקוד לא נכון או שפג תוקפו. אפשר לבקש קוד חדש.';render();return}
+  g.step='email';await onSession(data.session);return}
+ if(f.id==='pfform'){e.preventDefault();const n=document.getElementById('pfn').value.trim(),ph=normPhone(document.getElementById('pfp').value);L.pf.n=document.getElementById('pfn').value;L.pf.p=document.getElementById('pfp').value;
+  if(n.length<2){L.pf.err='צריך לכתוב שם מלא';render();return}
+  if(!PHONE_RE.test(ph)){L.pf.err='צריך מספר טלפון תקין, למשל 050-1234567';render();return}
+  const first=needProfile();L.pf.busy=true;L.pf.err='';render();
+  const {error}=await sb.from('profiles').update({full_name:n,phone:ph}).eq('id',L.user.id);L.pf.busy=false;
+  if(error){L.pf.err='השמירה לא הצליחה. נסי שוב';render();return}
+  L.pf.n=L.pf.p=null;await loadProfile();S.toast=first?'נשמר. אפשר להתחיל':'הפרופיל נשמר';if(first){S.hist=[];S.scr='home'}else{S.scr=S.hist.pop()||'menu'}render();return}
+},true);
+document.addEventListener('click',async e=>{const t=e.target.closest('button,[data-part]');if(!t)return;const ds=t.dataset;
+ const stop=()=>{e.stopPropagation();e.preventDefault()};
+ if(ds.lgback){stop();L.login.step='email';L.login.err='';render();return}
+ if(ds.lgresend){stop();if(Date.now()-L.login.sentAt<60000){L.login.err=`אפשר לבקש קוד חדש בעוד ${Math.ceil((60000-(Date.now()-L.login.sentAt))/1000)} שניות.`;render();return}sendCode();return}
+ if(ds.go==='profile'){L.pf={err:'',busy:false}}
+ if(ds.logout){stop();await sb.auth.signOut();return}
+ if(ds.paid){stop();const id=+ds.paid;rpc('student_paid',{oid:id},()=>{S.toast='תודה! נעדכן כשהנציג יאשר את התשלום';S.hist=[];S.scr='orders'});return}
+ if(ds.cancelyes){stop();const o=S.orders.find(x=>x.id===S.cancelId);S.sheet=null;rpc('student_cancel',{oid:S.cancelId},()=>{S.toast=o&&o.state==='paywait'?`הזמנה #${o.id} בוטלה. הכסף שהעברת יוחזר בתוך 14 ימים`:`הזמנה #${o?o.id:''} בוטלה. לא חויבת`});return}
+ if(ds.trackid){stop();const o=S.orders.find(x=>x.id===+ds.trackid);if(!o)return;S.qstars=0;S.stars=0;S.track={id:o.id};syncTrack(o);go('track');return}
+ if(ds.received){stop();const id=S.track.id;rpc('student_received',{oid:id},()=>{S.qstars=0;S.toast='תודה! הנקודות נוספו למועדון שלך'});return}
+ if(ds.qstar){stop();const n=+ds.qstar;S.qstars=n;render();sb.rpc('student_rate',{oid:S.track.id,product:n});return}
+ if(ds.failok){stop();rpc('student_fail_answer',{oid:S.track.id,accept:true},()=>{S.failAck=true;S.toast='תודה. ההזמנה חזרה לתור'});return}
+ if(ds.failrefund){stop();rpc('student_fail_answer',{oid:S.track.id,accept:false},()=>{S.track=null;S.toast='ההזמנה בוטלה. ההחזר המלא יגיע בתוך 14 ימים';S.hist=[];S.scr='orders'});return}
+ if(ds.sent){stop();const tx=(document.getElementById('fbtext')||{}).value||null;rpc('student_rate',{oid:S.track.id,app:S.stars,feedback:tx},()=>{S.toast=`תודה! המשוב נשלח · יש לך ${S.points} נקודות במועדון שלי`;S.hist=[];S.scr='home'});return}
+ if(ds.approve||ds.urgok||ds.fail||ds.reorder||ds.receipt){stop();return}
+ if(ds.calok||ds.calclear){setTimeout(()=>{sb.from('profiles').update({deadline:S.deadline}).eq('id',L.user.id).then(()=>{if(L.prof)L.prof.deadline=S.deadline})},0);return}
+},true);
+document.addEventListener('change',e=>{if(e.target.id==='dl'&&L.user)setTimeout(()=>sb.from('profiles').update({deadline:S.deadline}).eq('id',L.user.id),0)});
+
+/* ---------- התחלה ---------- */
+sb.auth.onAuthStateChange((ev,sess)=>{if(ev==='SIGNED_OUT'){L.login={step:'email',email:'',err:'',busy:false,sentAt:0};onSession(null)}else if(ev==='SIGNED_IN'||ev==='INITIAL_SESSION')setTimeout(()=>onSession(sess),0)});
+render();
+})();

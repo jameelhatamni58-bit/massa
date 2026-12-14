@@ -89,6 +89,7 @@ th{color:var(--muted);font-weight:600;font-size:13px}
 <div id="app"></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script>
 const sb = supabase.createClient(MASSA_CFG.url, MASSA_CFG.key);
@@ -121,7 +122,7 @@ function usedColors(o){ const b=(o.spec&&o.spec.bodies)||[]; const ids=[...new S
 /* ---------- data ---------- */
 async function load(){
   const [o,c,s,x] = await Promise.all([
-    sb.from('orders').select('*, student:profiles!orders_student_id_fkey(full_name,email)').neq('status','cancelled').order('ready_date',{ascending:true,nullsFirst:false}),
+    sb.from('orders').select('*, student:profiles!orders_student_id_fkey(full_name,email,phone)').neq('status','cancelled').order('ready_date',{ascending:true,nullsFirst:false}),
     sb.from('colors').select('*').order('sort'),
     sb.from('settings').select('*'),
     sb.from('textures').select('*').order('sort')]);
@@ -263,16 +264,18 @@ function drawerHTML(){
   ${o.status==='printing'?`<div class="blk"><h4>התקדמות ההדפסה: <span id="pv">${o.print_progress}%</span></h4><input type="range" min="0" max="100" step="5" value="${o.print_progress}" data-prog="${o.id}" style="width:100%" aria-label="התקדמות ההדפסה"></div>`:''}
   <div class="blk"><h4>פרטים</h4><div class="kv">
    <b>סטודנטית</b><span>${esc(o.student?.full_name||'')} <span class="sub" dir="ltr">${esc(o.student?.email||'')}</span></span>
+   <b>טלפון</b><span>${o.student?.phone?`<a href="tel:${esc(o.student.phone)}" dir="ltr">${esc(o.student.phone)}</a>`:'—'}</span>
    <b>מועד</b><span>${fmtD(o.ready_date)}${o.due_date&&o.due_date!==o.ready_date?` <span class="sub">(התבקש ${fmtD(o.due_date)})</span>`:''}</span>
    <b>קבלה</b><span>${o.recv==='ship'?'משלוח · '+esc(o.ship_address||'כתובת לא נמסרה'):'איסוף מהטכניון'}</span>
    <b>קנה מידה</b><span>${o.scale?'1:'+o.scale:'—'}${o.parts>1?` · ${o.parts} חלקים`:''}</span>
    <b>הערכה</b><span>${o.est_grams?`כ-${o.est_grams} גרם`:''}${o.est_hours?` · כ-${Math.round(o.est_hours)} שעות`:''}</span>
    <b>קובץ</b><span dir="ltr" style="text-align:end">${esc(o.file_name||'—')}</span></div></div>
+  ${(sp.summary&&sp.summary.length)||sp.crop||sp.deleted||(sp.layers&&sp.layers.length)?`<div class="blk"><h4>מה הסטודנטית בחרה</h4>${(sp.summary||[]).map(r=>`<div class="ev"><b>${esc(r[0])}</b>: ${esc(r[1])}</div>`).join('')}${sp.layers&&sp.layers.length?`<div class="ev"><b>שכבות להדפסה</b>: ${sp.layers.map(esc).join(', ')}</div>`:''}${sp.crop?'<div class="ev"><b>גבול הדפסה</b>: סומן גבול, ומה שמחוצה לו לא מודפס</div>':''}${sp.deleted?`<div class="ev"><b>פרטים שנמחקו</b>: ${sp.deleted} פעולות מחיקה בקובץ</div>`:''}${sp.fix==='team'?`<div class="ev"><b>תיקון קובץ</b>: ${sp.fix_manual?'ידני, בהצעת מחיר':'אוטומטי'}</div>`:''}<p class="sub" style="margin:6px 0 0">הקובץ שמור כמו שהועלה. החיתוך, המחיקות והתיקונים מתוארים כאן.</p></div>`:''}
   <div class="blk"><h4>צבעים לטעינה במדפסת</h4>${cols.length?cols.map((id,i)=>{const c=colorOf(id);return `<div class="slot"><b>שקע ${i+1}</b><span class="sw" style="background:${c?c.hex:'#ccc'}"></span>${esc(c?c.name:id)}${c&&!c.in_stock?' <span class="tag red">חסר במלאי</span>':''}</div>`}).join(''):'<p class="sub">צבע אחד, לבן כברירת מחדל.</p>'}
    ${bodies.length>1?`<details style="margin-top:6px"><summary class="sub">צבע לכל גוש (${bodies.length})</summary>${bodies.map(b=>{const c=colorOf(b.color);return `<div class="ev"><span class="sw" style="background:${c?c.hex:'#ccc'}"></span> ${esc(b.name)}${b.texture&&b.texture!=='smooth'?' · '+esc(texName(b.texture)):''}</div>`}).join('')}</details>`:''}</div>
   ${Object.keys(tex).length?`<div class="blk"><h4>טקסטורות</h4>${Object.entries(tex).map(([t,n])=>`<div class="ev"><b>${esc(texName(t))}</b>: ${n.map(esc).join(', ')}</div>`).join('')}</div>`:''}
   ${sp.plot?`<div class="blk"><h4>מגרש ההתערבות</h4><div class="ev">${esc(sp.plot.summary||'')}</div></div>`:''}
-  <div class="blk"><h4>חיוב</h4><table><tbody>${(o.lines||[]).map(l=>`<tr><td>${esc(l[0])}</td><td style="text-align:end;white-space:nowrap">${l[2]==='tbd'?'ייקבע':l[1]+' ₪'}</td></tr>`).join('')}
+  <div class="blk"><h4>חיוב</h4><table><tbody>${(o.lines||[]).map(l=>`<tr><td>${esc(l[0])}</td><td style="text-align:end;white-space:nowrap">${l[2]==='tbd'?'ייקבע':l[2]==='quote'?'הצעת מחיר':l[1]+' ₪'}</td></tr>`).join('')}
    <tr><th>סה״כ</th><th style="text-align:end">${o.price} ₪</th></tr></tbody></table>
    ${o.paid_at?`<p class="sub">הסטודנטית דיווחה על תשלום ב-${fmtT(o.paid_at)}</p>`:''}</div>
   <div class="blk"><h4>הערה פנימית</h4><textarea class="in" id="snote" rows="2" style="width:100%" placeholder="רק הצוות רואה">${esc(o.staff_note||'')}</textarea><button class="btn sec sm" data-savenote="${o.id}" style="margin-top:6px">שמירת הערה</button></div>
@@ -349,7 +352,10 @@ document.addEventListener('click', async e=>{
   if(d.open){ return openOrder(+d.open) }
   if(d.pick){ S.q=d.pick; return render() }
   if(d.failopen!==undefined){ $('#failf').classList.toggle('hide', d.failopen==='0'); if(d.failopen!=='0') $('#failf [name=d]').focus(); return }
-  if(d.file){ const o=S.orders.find(x=>x.id===+d.file); const {data,error}=await sb.storage.from('models').createSignedUrl(o.file_path, 600, {download:o.file_name||true}); if(error) return toast('הקובץ לא נמצא'); location.href=data.signedUrl; return }
+  if(d.file){ const o=S.orders.find(x=>x.id===+d.file);
+    if(/\.gz$/.test(o.file_path)){ toast('מורידים את הקובץ…'); const {data,error}=await sb.storage.from('models').download(o.file_path); if(error) return toast('הקובץ לא נמצא');
+      const raw=fflate.gunzipSync(new Uint8Array(await data.arrayBuffer())); const u=URL.createObjectURL(new Blob([raw])); const a=document.createElement('a'); a.href=u; a.download=o.file_name||('order-'+o.id); document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),5000); return }
+    const {data,error}=await sb.storage.from('models').createSignedUrl(o.file_path, 600, {download:o.file_name||true}); if(error) return toast('הקובץ לא נמצא'); location.href=data.signedUrl; return }
   if(d.savenote){ const {error}=await sb.from('orders').update({staff_note:$('#snote').value}).eq('id',+d.savenote); toast(error?'לא נשמר':'ההערה נשמרה'); if(!error){ const o=S.orders.find(x=>x.id===+d.savenote); o.staff_note=$('#snote').value } return }
   if(d.stock){ const c=S.colors.find(x=>x.id===d.stock); const v=!c.in_stock; const {error}=await sb.from('colors').update({in_stock:v}).eq('id',c.id); if(error) return toast('לא נשמר'); c.in_stock=v; toast(`${c.name}: ${v?'במלאי':'חסר במלאי'}`); return render() }
   if(d.savesettings){
