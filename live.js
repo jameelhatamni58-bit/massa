@@ -73,13 +73,17 @@ SC.profile=()=>{const p=L.prof||{},first=needProfile(),f=L.pf;
   <p class="sub" style="font-size:13px;margin:4px 0 10px">משמש רק ליצירת קשר על ההזמנות שלך.</p>
   ${f.err?`<div class="banner err" role="alert">${f.err}</div>`:''}
   <button class="btn" type="submit" ${f.busy?'disabled':''}>${f.busy?'שומרים…':first?'שמירה והמשך':'שמירה'}</button></form>`}};
+/* עיגולי סטטוס (כמו באב-טיפוס), לפי המצב האמיתי של ההזמנה */
+function liveBubbles(){const act=S.orders.filter(o=>o.state!=='past');if(!act.length)return '';
+ const one=o=>{const r=o.db,stt=r.status,pend=o.state!=='active',st=pend?'wait':stt==='failed'?'err':['ready','shipped'].includes(stt)?'ok':'run',
+  p=st==='run'?(stt==='printing'?Math.max(8,Math.min(95,r.print_progress||0)):stt==='finishing'?95:20):st==='wait'?15:100,c=st==='err'?'#D92626':st==='ok'?'#1E9E57':st==='wait'?'#9aa7b4':'#2F6FED';
+  return `<button class="bub" style="--c:${c};--p:${p}" ${pend?'data-tab="orders"':`data-trackid="${o.id}"`} aria-label="${esc(o.name)}: ${esc(stLine(o))}"><span>${svg('cube',26)}</span>${st==='ok'?'<b style="background:#1E9E57">✓</b>':st==='err'?'<b style="background:#D92626">!</b>':st==='wait'?'<b style="background:#5b6673">…</b>':''}</button>`};
+ const shown=act.slice(0,act.length>3?2:3);return `<div class="bub-wrap ${S.bubSide||'right'}" id="bubw">${shown.map(one).join('')}${act.length>3?`<button class="bub more" style="--c:#1B2530;--p:100" data-tab="orders">+${act.length-2}</button>`:''}</div>`}
 SC.home=()=>{const act=S.orders.filter(o=>o.state!=='past');
- const list=act.length?`<div class="sec-t">ההזמנות שלך</div><div class="list">${act.map(o=>`<button ${o.state==='active'?`data-trackid="${o.id}"`:'data-tab="orders"'}><span>${esc(o.name)}<small>#${o.id} · ${esc(stLine(o))}</small></span><span>←</span></button>`).join('')}</div>`
-  :`<div class="empty" style="padding:22px 6px"><p style="margin:0"><b>עוד אין הזמנות פעילות</b></p></div>`;
- return {body:`<div class="hm"><h2 class="hm-t" style="margin:0!important">שלום${firstName()?', '+esc(firstName()):''}</h2>
+ return {body:`<div class="hm" style="${act.length?'padding-bottom:84px':''}"><h2 class="hm-t" style="margin:0!important">שלום${firstName()?', '+esc(firstName()):''}</h2>
  <div class="hm-d" style="margin:22px 0 4px"><div class="lbl" style="text-align:center">תאריך הגשה</div><button class="field big dlb" data-dlopen="1">${svg('cal',18)}<span class="${S.deadline?'':'ph0'}">${S.deadline?fmtD(S.deadline):'בחר/י תאריך הגשה'}</span></button>${S.deadline?`<div class="hm-left" style="justify-content:center"><i></i>${leftTxt(daysLeft())}</div>`:''}</div>
- ${list}
- <div class="list" style="margin-top:12px"><button data-go="path"><span>המועדון שלי<small>${S.points} נקודות למימוש</small></span><span>←</span></button></div></div>`,side:['האזור האישי','מסך הבית אחרי כניסה: תאריך ההגשה (נשמר בחשבון), ההזמנות הפעילות והנקודות. התחלת הזמנה מהסרגל התחתון.','']}};
+ ${act.length?'':`<div class="empty" style="padding:22px 6px"><p style="margin:0"><b>עוד אין הזמנות פעילות</b></p></div>`}
+ <div class="list" style="margin-top:12px"><button data-go="path"><span>המועדון שלי<small>${S.points} נקודות למימוש</small></span><span>←</span></button></div></div>${liveBubbles()}`,side:['האזור האישי','','']}};
 const _menu=SC.menu;
 SC.menu=()=>{const m=_menu();const p=L.prof||{};
  m.body=`<div class="box" style="margin-bottom:12px"><b>${esc(p.full_name||'')}</b><div class="sub" style="margin:2px 0 8px" dir="ltr">${esc(L.user?L.user.email:'')}</div><div class="row2"><button class="btn sec sm" data-go="profile">עריכת פרופיל</button><button class="btn sec sm" data-logout="1">יציאה</button></div></div>`+m.body.replace(/<button data-info="פרופיל">[\s\S]*?<\/button>/,'');
