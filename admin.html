@@ -142,6 +142,11 @@ async function setStatus(id, status, okMsg, extra){
   toast(okMsg); await load(); if(S.open) await openOrder(S.open);
 }
 
+/* מייל לסטודנטית (פונקציית notify ב-Supabase) */
+async function notify(oid, kind){ try{ const {data,error}=await sb.functions.invoke('notify',{body:{oid,kind}});
+  if(error||!data||!data.ok){ let m=''; try{ m=(await error?.context?.json?.())?.error||'' }catch(_){}
+    toast(m==='missing_secrets'?'המייל לסטודנטית לא נשלח: צריך להגדיר את Gmail בהגדרות הפונקציה':'המייל לסטודנטית לא נשלח'); return false }
+  return true }catch(_){ toast('המייל לסטודנטית לא נשלח'); return false } }
 /* ---------- actions per status: one main action per card ---------- */
 function mainAction(o){
   switch(o.status){
@@ -154,8 +159,8 @@ function mainAction(o){
     case 'prep':    { const left=prepItems(o).filter(x=>!(o.prep_checks||{})[x[0]]).length; return [left?`נשלח למדפסת (נשארו ${left})`:'נשלח למדפסת', ()=>setStatus(o.id,'printing',`#${o.id} בהדפסה`,{print_progress:0}), '', !!left]; }
     case 'printing':return ['ההדפסה הסתיימה', ()=>setStatus(o.id,'finishing',`#${o.id} עברה לניקוי`,{print_progress:100})];
     case 'finishing': return o.recv==='ship'
-      ? ['נשלח', ()=>setStatus(o.id,'shipped',`#${o.id} סומנה כנשלחה`,{ready_at:new Date().toISOString()})]
-      : ['מוכן לאיסוף', ()=>setStatus(o.id,'ready',`#${o.id} מוכנה. הסטודנטית תקבל הודעה`,{ready_at:new Date().toISOString()})];
+      ? ['נשלח', async()=>{ await setStatus(o.id,'shipped',`#${o.id} סומנה כנשלחה`,{ready_at:new Date().toISOString()}); if(await notify(o.id,'shipped')) toast(`#${o.id} נשלחה, ונשלח מייל לסטודנטית`) }]
+      : ['מוכן לאיסוף', async()=>{ await setStatus(o.id,'ready',`#${o.id} מוכנה`,{ready_at:new Date().toISOString()}); if(await notify(o.id,'ready')) toast(`#${o.id} מוכנה, ונשלח מייל לסטודנטית`) }];
     case 'ready': case 'shipped': return ['נמסר', ()=>act('staff_deliver',{oid:o.id},`#${o.id} נמסרה`), 'ok'];
   }
   return null;
@@ -365,7 +370,7 @@ document.addEventListener('submit', async e=>{
     if(!(h>0&&g>0&&d)) return toast('צריך למלא זמן, גרמים ומועד'); f.querySelector('button[type=submit]').disabled=true;
     const {data,error}=await sb.rpc('staff_quote',{oid,hours:h,grams:g,ready:d,fixp:fx,note:f.n.value.trim()||null});
     if(error){ f.querySelector('button[type=submit]').disabled=false; return toast('ההצעה לא נשלחה: '+error.message) }
-    toast(`נשלחה הצעה סופית: ${data} ₪`); await load(); if(S.open) await openOrder(S.open); return }
+    const mailed=await notify(oid,'quote'); toast(mailed?`נשלחה הצעה סופית של ${data} ₪, ונשלח מייל לסטודנטית`:`ההצעה נשמרה (${data} ₪), אבל המייל לא נשלח`); await load(); if(S.open) await openOrder(S.open); return }
   if(e.target.id==='loginf'){ e.preventDefault();
     const email = e.target.e.value.trim();
     const {error} = await sb.auth.signInWithOtp({email, options:{emailRedirectTo: location.origin+location.pathname, shouldCreateUser:true}});
@@ -377,7 +382,7 @@ document.addEventListener('submit', async e=>{
     const {data} = await sb.auth.getSession(); onSession(data.session);
   }
   if(e.target.id==='failf'){ e.preventDefault();
-    await act('staff_fail',{oid:S.open,new_date:e.target.d.value,note:e.target.n.value||'תקלה בהדפסה'},'הסטודנטית קיבלה הודעה על התקלה ומועד חדש');
+    const fid=S.open; if(await act('staff_fail',{oid:fid,new_date:e.target.d.value,note:e.target.n.value||'תקלה בהדפסה'},'התקלה נרשמה')){ if(await notify(fid,'failed')) toast('נשלח מייל לסטודנטית על התקלה והמועד החדש') }
   }
 });
 document.addEventListener('click', async e=>{
