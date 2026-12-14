@@ -937,7 +937,7 @@ document.addEventListener('input',e=>{const z=e.target.dataset&&e.target.dataset
 document.addEventListener('change',e=>{if(e.target.dataset&&e.target.dataset.fz){render();return}if(e.target.id==='dl'&&e.target.value){S.deadline=e.target.value;S.a.day=S.b.day=S.p.day=null;render()}});
 document.addEventListener('input',e=>{if(e.target.id==='q'){const v=e.target.value.trim(),hit=SITES.find(s=>s.includes(v));if(v&&hit&&hit!==S.b.site){S.b.site=hit;const box=document.getElementById('sites');if(box)box.innerHTML=SITES.map(x=>`<button class="chip ${S.b.site===x?'on':''}" data-site="${x}">${x}</button>`).join('')}}});
 /* חיבור לקובץ live.js (האתר האמיתי). באב-טיפוס אין לו השפעה */
-window.MASSA_HOOK={S,SC,TABOF,PR,esc,fmt,fmtD,svg,leftTxt,daysLeft,add,TODAY,aLines,sum,aEst,cutPlan,aParts,aExtra,aBodies,lk,reviewRows,rInfo,usedCols,usedTex,aTotals,go,
+window.MASSA_HOOK={S,SC,TABOF,PR,CK,esc,fmt,fmtD,svg,leftTxt,daysLeft,add,TODAY,aLines,sum,aEst,cutPlan,aParts,aExtra,aBodies,lk,reviewRows,rInfo,usedCols,usedTex,aTotals,go,
  get:n=>({shell,render,payA,aPayHTML})[n],
  set(n,f){if(n==='shell')shell=f;else if(n==='render')render=f;else if(n==='payA')payA=f;else if(n==='aPayHTML')aPayHTML=f}};
 render();
@@ -960,6 +960,6 @@ document.addEventListener('focusin',e=>{const r=e.target.closest&&e.target.close
 </script>
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-<script src="live.js?v=7"></script>
+<script src="live.js?v=8"></script>
 </body>
 </html>

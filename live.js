@@ -3,7 +3,7 @@
    בלי config.js (למשל באב-טיפוס) האפליקציה נשארת במצב הדגמה. */
 (function(){
 if(!window.MASSA_CFG||!window.supabase||!window.MASSA_HOOK)return;
-const H=window.MASSA_HOOK,{S,SC,TABOF,PR,esc,fmt,fmtD,svg,leftTxt,daysLeft,add,TODAY,aLines,sum,aEst,cutPlan,aParts,aExtra,aBodies,lk,reviewRows,rInfo,usedCols,usedTex,aTotals,go}=H;
+const H=window.MASSA_HOOK,{S,SC,TABOF,PR,CK,esc,fmt,fmtD,svg,leftTxt,daysLeft,add,TODAY,aLines,sum,aEst,cutPlan,aParts,aExtra,aBodies,lk,reviewRows,rInfo,usedCols,usedTex,aTotals,go}=H;
 const render=()=>H.get('render')();
 /* חשבון הסטודנטית נשמר בנפרד מהכניסה לדף הניהול, כדי שמנהלת שמחוברת באותו דפדפן לא תיכנס אוטומטית גם לאתר */
 const sb=supabase.createClient(MASSA_CFG.url,MASSA_CFG.key,{auth:{storageKey:'massa-student-auth'}});
@@ -20,8 +20,8 @@ const needProfile=()=>!L.prof||!(L.prof.full_name||'').trim()||!(L.prof.phone||'
 const firstName=()=>((L.prof&&L.prof.full_name)||'').trim().split(/\s+/)[0]||'';
 
 /* ---------- סטטוסים ---------- */
-const ST={unpaid:'ממתינה לתשלום',urgent:'בקשה דחופה · ממתינה לאישור נציג',paywait:'ממתינה לאישור התשלום',fix:'צריך לתקן את הקובץ',queued:'בתור להדפסה',printing:'בהדפסה',finishing:'ניקוי והכנה לאיסוף',ready:'מוכן לאיסוף',shipped:'נשלח אלייך',delivered:'התקבל',failed:'הייתה תקלה בהדפסה',cancelled:'בוטלה'};
-const ACTIVE=['queued','printing','finishing','ready','shipped','failed'];
+const ST={unpaid:'ממתינה לתשלום',urgent:'בקשה דחופה · ממתינה לאישור נציג',paywait:'ממתינה לאישור התשלום',fix:'צריך לתקן את הקובץ',queued:'בתור להדפסה',prep:'בהכנה להדפסה',printing:'בהדפסה',finishing:'ניקוי והכנה לאיסוף',ready:'מוכן לאיסוף',shipped:'נשלח אלייך',delivered:'התקבל',failed:'הייתה תקלה בהדפסה',cancelled:'בוטלה'};
+const ACTIVE=['queued','prep','printing','finishing','ready','shipped','failed'];
 const stLine=o=>{const r=o.db;if(r.status==='printing')return `בהדפסה ${Math.min(99,r.print_progress||0)}%`;return ST[r.status]||r.status};
 function mapRow(r){
  const st=r.status,state=['unpaid','paywait','urgent','fix'].includes(st)?st:ACTIVE.includes(st)?'active':'past';
@@ -76,7 +76,7 @@ SC.profile=()=>{const p=L.prof||{},first=needProfile(),f=L.pf;
 /* עיגולי סטטוס (כמו באב-טיפוס), לפי המצב האמיתי של ההזמנה */
 function liveBubbles(){const act=S.orders.filter(o=>o.state!=='past');if(!act.length)return '';
  const one=o=>{const r=o.db,stt=r.status,pend=o.state!=='active',st=pend?'wait':stt==='failed'?'err':['ready','shipped'].includes(stt)?'ok':'run',
-  p=st==='run'?(stt==='printing'?Math.max(8,Math.min(95,r.print_progress||0)):stt==='finishing'?95:20):st==='wait'?15:100,c=st==='err'?'#D92626':st==='ok'?'#1E9E57':st==='wait'?'#9aa7b4':'#2F6FED';
+  p=st==='run'?(stt==='printing'?Math.max(8,Math.min(95,r.print_progress||0)):stt==='finishing'?95:stt==='prep'?30:20):st==='wait'?15:100,c=st==='err'?'#D92626':st==='ok'?'#1E9E57':st==='wait'?'#9aa7b4':'#2F6FED';
   return `<button class="bub" style="--c:${c};--p:${p}" ${pend?'data-tab="orders"':`data-trackid="${o.id}"`} aria-label="${esc(o.name)}: ${esc(stLine(o))}"><span>${svg('cube',26)}</span>${st==='ok'?'<b style="background:#1E9E57">✓</b>':st==='err'?'<b style="background:#D92626">!</b>':st==='wait'?'<b style="background:#5b6673">…</b>':''}</button>`};
  const shown=act.slice(0,act.length>3?2:3);return `<div class="bub-wrap ${S.bubSide||'right'}" id="bubw">${shown.map(one).join('')}${act.length>3?`<button class="bub more" style="--c:#1B2530;--p:100" data-tab="orders">+${act.length-2}</button>`:''}</div>`}
 SC.home=()=>{const act=S.orders.filter(o=>o.state!=='past');
@@ -155,6 +155,22 @@ function specOf(){const a=S.a,e=aEst(),B=aBodies(),T=aTotals();
   crop:a.cshape?{shape:a.cshape}:a.crect?{rect:a.crect}:null,deleted:(a.delStack||[]).length,
   plot:a.plotMode==='extract'?{keep_existing:a.keepExisting!==false,alts:(a.alts||[]).length,summary:(rr.find(r=>r[0]==='מגרש')||[])[1]||''}:null,
   est:{grams:Math.round(T.g),hours:T.h,parts:e?cutPlan(a,a.scale).parts+aExtra().parts:aParts().length}}}
+/* קובץ מוכן להדפסה: OBJ במילימטרים, בקנה המידה שנבחר, אחרי החיתוך, המחיקות והתיקונים.
+   כל גוש הוא אובייקט, והצבע שלו כתוב בקודקודים (v x y z r g b), כי כך Bambu Studio קורא צבעים מ-OBJ */
+async function buildPrintObj(){const a=S.a;if(!a.model)return null;const B=aBodies(),U=(window.MASSAEngine&&MASSAEngine.UNIT_MM[a.model.units])||1,k=U/a.scale;
+ let mz=Infinity;B.forEach(b=>{const t=b.tris;for(let i=2;i<t.length;i+=3)if(t[i]<mz)mz=t[i]});if(!isFinite(mz))return null;
+ const parts=[],enc=new TextEncoder(),gz=new fflate.Gzip({level:6},(c,fin)=>{parts.push(c)});let base=1,buf=[],len=0;
+ const flush=f=>{if(buf.length){gz.push(enc.encode(buf.join('')),!!f);buf=[];len=0}else if(f)gz.push(new Uint8Array(0),true)};
+ const put=x=>{buf.push(x);len+=x.length;if(len>4e6)flush(false)};
+ put(`# MASSA print file · 1:${a.scale} · millimetres · ${B.length} bodies\n`);
+ for(let n=0;n<B.length;n++){const b=B[n],L=lk(b.id),hex=(CK[L.c]||CK.white)[2],c=parseInt(hex.slice(1),16),rgb=` ${((c>>16&255)/255).toFixed(3)} ${((c>>8&255)/255).toFixed(3)} ${((c&255)/255).toFixed(3)}`;
+  put(`o body_${n+1}_${L.c}${L.t&&L.t!=='smooth'?'_'+L.t:''}\n`);
+  const t=b.tris,map=new Map(),idx=new Int32Array(t.length/3);let cnt=0;
+  for(let i=0,v=0;i<t.length;i+=3,v++){const x=t[i]*k,y=t[i+1]*k,z=(t[i+2]-mz)*k,key=Math.round(x*1000)+','+Math.round(y*1000)+','+Math.round(z*1000);let j=map.get(key);
+   if(j===undefined){j=cnt++;map.set(key,j);put(`v ${x.toFixed(3)} ${y.toFixed(3)} ${z.toFixed(3)}${rgb}\n`)}idx[v]=base+j}
+  for(let v=0;v<idx.length;v+=3)if(idx[v]!==idx[v+1]&&idx[v+1]!==idx[v+2]&&idx[v]!==idx[v+2])put(`f ${idx[v]} ${idx[v+1]} ${idx[v+2]}\n`);
+  base+=cnt;if(n%20===19)await new Promise(r=>setTimeout(r,0))}
+ flush(true);let tot=0;parts.forEach(p=>tot+=p.length);const out=new Uint8Array(tot);let o=0;parts.forEach(p=>{out.set(p,o);o+=p.length});return out}
 H.set('payA',async function(){const a=S.a,l=aLines(),tot=sum(l),urg=a.day&&rInfo(a.day).urgent;
  if(L.busy)return;
  if(!a.src){S.toast='לא נמצא קובץ. צריך להעלות אותו שוב';render();return}
@@ -168,9 +184,12 @@ H.set('payA',async function(){const a=S.a,l=aLines(),tot=sum(l),urg=a.day&&rInfo
   const path=`${L.user.id}/${Date.now()}.${ext}.gz`;
   const up=await sb.storage.from('models').upload(path,z,{contentType:'application/gzip',upsert:false});
   if(up.error)throw up.error;
+  let printPath=null;
+  try{L.busy='מכינים קובץ מוכן להדפסה…';render();const ob=await buildPrintObj();
+   if(ob&&ob.byteLength<=50*1024*1024){const pp=`${L.user.id}/${Date.now()}.print.obj.gz`,r2=await sb.storage.from('models').upload(pp,ob,{contentType:'application/gzip',upsert:false});if(!r2.error)printPath=pp}}catch(err){console.error(err)}
   L.busy='שומרים את ההזמנה…';render();
   const sp=specOf(),T=aTotals();
-  const {data:id,error}=await sb.rpc('create_order',{p:{name:`מודל · ${a.file}`,file_path:path,file_name:a.file,scale:a.scale,spec:sp,lines:l,price:tot,
+  const {data:id,error}=await sb.rpc('create_order',{p:{name:`מודל · ${a.file}`,file_path:path,file_name:a.file,print_file_path:printPath,scale:a.scale,spec:sp,lines:l,price:tot,
    redeem_points:a.redeem?S.points:0,earn_points:Math.round(tot*0.05),est_grams:Math.round(T.g),est_hours:T.h,parts:sp.est.parts,recv:a.recv||'pickup',
    ship_address:a.recv==='ship'?a.shipAddr.trim():null,due_date:a.day,urgent:!!urg}});
   if(error)throw error;
