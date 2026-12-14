@@ -96,9 +96,9 @@ th{color:var(--muted);font-weight:600;font-size:13px}
 const sb = supabase.createClient(MASSA_CFG.url, MASSA_CFG.key);
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const ST = {unpaid:'ממתינה לתשלום',urgent:'בקשה דחופה',paywait:'שולם · לאישור',fix:'תיקון קובץ',queued:'בתור',prep:'הכנה להדפסה',printing:'בהדפסה',finishing:'ניקוי והרכבה',ready:'מוכן לאיסוף',shipped:'נשלח',delivered:'נמסר',failed:'תקלה · ממתינה לסטודנטית',cancelled:'בוטלה'};
+const ST = {quote:'הכנה ותמחור',unpaid:'הצעה נשלחה · ממתינה לסטודנטית',urgent:'בקשה דחופה',paywait:'שולם · לאישור',fix:'תיקון קובץ',queued:'בתור',prep:'הכנה להדפסה',printing:'בהדפסה',finishing:'ניקוי והרכבה',ready:'מוכן לאיסוף',shipped:'נשלח',delivered:'נמסר',failed:'תקלה · ממתינה לסטודנטית',cancelled:'בוטלה'};
 const COLS = [
-  {id:'todo', t:'לטיפול עכשיו', st:['urgent','paywait','fix','failed']},
+  {id:'todo', t:'לטיפול עכשיו', st:['quote','urgent','paywait','fix','failed']},
   {id:'queue',t:'בתור והכנה', st:['queued','prep']},
   {id:'print',t:'בהדפסה', st:['printing','finishing']},
   {id:'ready',t:'מוכן', st:['ready','shipped']}];
@@ -145,10 +145,12 @@ async function setStatus(id, status, okMsg, extra){
 /* ---------- actions per status: one main action per card ---------- */
 function mainAction(o){
   switch(o.status){
+    case 'quote':   return null;
+    case 'unpaid':  return ['התשלום התקבל', ()=>act('staff_approve',{oid:o.id},`#${o.id} אושרה ועברה לתור`), 'sec'];
     case 'paywait': return ['התשלום התקבל', ()=>act('staff_approve',{oid:o.id},`#${o.id} אושרה ועברה לתור`), 'ok'];
     case 'urgent':  return ['אישור הבקשה הדחופה', ()=>act('staff_approve',{oid:o.id},`#${o.id} אושרה ועברה לתור`), 'ok'];
     case 'fix':     return ['הקובץ תוקן', ()=>setStatus(o.id,'queued',`#${o.id} עברה לתור`)];
-    case 'queued':  return ['התחלת הכנה', ()=>setStatus(o.id,'prep',`#${o.id} בהכנה להדפסה`)];
+    case 'queued':  return ['נשלח למדפסת', ()=>setStatus(o.id,'printing',`#${o.id} בהדפסה`,{print_progress:0})];
     case 'prep':    { const left=prepItems(o).filter(x=>!(o.prep_checks||{})[x[0]]).length; return [left?`נשלח למדפסת (נשארו ${left})`:'נשלח למדפסת', ()=>setStatus(o.id,'printing',`#${o.id} בהדפסה`,{print_progress:0}), '', !!left]; }
     case 'printing':return ['ההדפסה הסתיימה', ()=>setStatus(o.id,'finishing',`#${o.id} עברה לניקוי`,{print_progress:100})];
     case 'finishing': return o.recv==='ship'
@@ -171,11 +173,24 @@ function prepItems(o){const sp=o.spec||{},cols=usedColors(o),it=[],nm=id=>{const
   if(o.parts>1)it.push(['cut',`חיתוך ל-${o.parts} חלקים`,'המודל גדול ממשטח ה-X2D (25.6 × 25.6 ס״מ)']);
   if(sp.plot)it.push(['plot','מגרש ההתערבות',sp.plot.summary||'']);
   if(sp.fix==='team'&&sp.fix_manual)it.push(['fix','תיקון ידני של הקובץ','לפי הצעת המחיר שאושרה']);
-  it.push(['slice','Slice ובדיקה מול ההערכה',`בהזמנה: כ-${o.est_grams||'?'} גרם, כ-${o.est_hours?Math.round(o.est_hours):'?'} שעות`]);
+  it.push(['slice','Slice ושמירת הפרויקט',`לשמור את הפרויקט (order-${o.id}.3mf) ולהזין למטה את הזמן והגרמים מהסלייסר. ההערכה בהזמנה: כ-${o.est_grams||'?'} גרם, כ-${o.est_hours?Math.round(o.est_hours):'?'} שעות`]);
   return it}
+/* טופס ההצעה הסופית: הזמן והגרמים מהסלייסר. המחיר עצמו מחושב בשרת (staff_quote), כאן רק תצוגה מקדימה */
+function quotePreview(o,h,g,fx){const p=S.settings.pricing||{},sp=o.spec||{};let t=0;if(!(h>0&&g>0))return null;
+  t+=Math.round(+p.open_fee||0)+Math.round(g*(+p.per_gram||0))+Math.round(h*(+p.per_hour||0));const nc=(sp.colors||['white']).length+((sp.textures||[]).includes('stone')?1:0);if(nc>1)t+=(nc-1)*(+p.extra_color||0);
+  if(fx>0)t+=fx;if(o.recv==='ship')t+=sp.ship_zone==='other'?(+p.ship_other||0):(+p.ship_haifa||0);t-=Math.min(o.redeem_points||0,Math.max(0,t));return t}
+function quoteForm(o,ok){const sp=o.spec||{},man=sp.fix==='team'&&sp.fix_manual;
+  return `<form class="panel" id="qform" data-oid="${o.id}" style="margin-top:12px"><h4 style="margin:0 0 8px">הצעה סופית לסטודנטית</h4>
+   <div class="grid2"><label class="field">זמן הדפסה מהסלייסר (שעות)<input class="in" name="h" type="number" step="0.1" min="0.1" required value="${o.act_hours||''}" inputmode="decimal"></label>
+   <label class="field">חומר מהסלייסר (גרם)<input class="in" name="g" type="number" step="1" min="1" required value="${o.act_grams||''}" inputmode="numeric"></label>
+   <label class="field">מוכן עד<input class="in" name="d" type="date" required value="${o.ready_date||o.due_date||''}" min="${new Date().toISOString().slice(0,10)}"></label>
+   ${man?`<label class="field">תיקון ידני (₪)<input class="in" name="f" type="number" step="1" min="0" value="${o.fix_price||''}"></label>`:''}</div>
+   <label class="field">הערה לסטודנטית (לא חובה)<input class="in" name="n" maxlength="200" value="${esc(o.staff_note||'')}" placeholder="למשל: הגג מודפס בנפרד ומורכב"></label>
+   <div class="msg" id="qprev">${o.est_price?`ההערכה בהזמנה: ${o.est_price} ₪`:''}</div>
+   <button class="btn" type="submit" ${ok?'':'disabled title="קודם מסמנים את כל צעדי ההכנה"'}>${o.status==='unpaid'?'עדכון ההצעה':'שליחת הצעה סופית לסטודנטית'}</button></form>`}
 /* ---------- views ---------- */
 function shell(body){
-  const todo = S.orders.filter(o=>['urgent','paywait','fix'].includes(o.status)).length;
+  const todo = S.orders.filter(o=>['quote','urgent','paywait','fix'].includes(o.status)).length;
   const admin = S.me.role==='admin';
   const tabs = [['board','היום',todo],['desk','מסירה'],['all','כל ההזמנות'],['stock','מלאי צבעים'],...(admin?[['settings','מחירים והגדרות'],['team','צוות']]:[])];
   $('#app').innerHTML = `<header class="top"><div class="logo">מסה<small>ניהול</small></div>
@@ -278,8 +293,9 @@ function drawerHTML(){
    <label class="field">מה קרה (יוצג לסטודנטית)<input class="in" name="n" maxlength="200" placeholder="למשל: ההדפסה התנתקה מהמשטח"></label></div>
    <div style="margin-top:10px;display:flex;gap:8px"><button class="btn warn" type="submit">שליחה לסטודנטית</button><button class="btn sec" type="button" data-failopen="0">ביטול</button></div></form>
   ${o.status==='printing'?`<div class="blk"><h4>התקדמות ההדפסה: <span id="pv">${o.print_progress}%</span></h4><input type="range" min="0" max="100" step="5" value="${o.print_progress}" data-prog="${o.id}" style="width:100%" aria-label="התקדמות ההדפסה"></div>`:''}
-  ${o.status==='queued'?`<div class="msg">כדי להתחיל, לוחצים "התחלת הכנה". אז תופיע רשימת הצעדים להכנה ב-Bambu Studio.</div>`:''}
-  ${o.status==='prep'?(()=>{const it=prepItems(o),ch=o.prep_checks||{},done=it.filter(x=>ch[x[0]]).length;return `<div class="blk"><h4>הכנה ב-<bdi>Bambu Studio</bdi> · <bdi>${done} מתוך ${it.length}</bdi></h4>${it.map(x=>`<button class="chk ${ch[x[0]]?'on':''}" data-chk="${x[0]}" aria-pressed="${!!ch[x[0]]}"><i aria-hidden="true">${ch[x[0]]?'✓':''}</i><span>${x[1]}${x[2]?`<small>${x[2]}</small>`:''}</span></button>`).join('')}${done<it.length?'<p class="sub" style="margin:6px 0 0">"נשלח למדפסת" נפתח אחרי שכל הצעדים מסומנים.</p>':''}</div>`})():''}
+  ${o.status==='queued'?`<div class="msg">הקובץ כבר הוכן ב-Bambu Studio בשלב התמחור. פותחים את הפרויקט השמור ושולחים למדפסת.</div>`:''}
+  ${['quote','prep'].includes(o.status)?(()=>{const it=prepItems(o),ch=o.prep_checks||{},done=it.filter(x=>ch[x[0]]).length;return `<div class="blk"><h4>הכנה ב-<bdi>Bambu Studio</bdi> · <bdi>${done} מתוך ${it.length}</bdi></h4>${it.map(x=>`<button class="chk ${ch[x[0]]?'on':''}" data-chk="${x[0]}" aria-pressed="${!!ch[x[0]]}"><i aria-hidden="true">${ch[x[0]]?'✓':''}</i><span>${x[1]}${x[2]?`<small>${x[2]}</small>`:''}</span></button>`).join('')}${done<it.length?`<p class="sub" style="margin:6px 0 0">${o.status==='quote'?'"שליחת הצעה סופית" נפתחת':'"נשלח למדפסת" נפתח'} אחרי שכל הצעדים מסומנים.</p>`:''}</div>${o.status==='quote'?quoteForm(o,done===it.length):''}`})():''}
+  ${o.status==='unpaid'&&o.quoted_at?`<div class="msg">נשלחה הצעה סופית: <b>${o.price} ₪</b> · מוכן ${fmtD(o.ready_date)}${o.est_price?` <span class="sub">(ההערכה הייתה ${o.est_price} ₪)</span>`:''}. ממתינה לאישור ותשלום של הסטודנטית.</div><details style="margin-top:8px"><summary class="sub">עדכון ההצעה</summary>${quoteForm(o,true)}</details>`:''}
   <div class="blk"><h4>פרטים</h4><div class="kv">
    <b>סטודנטית</b><span>${esc(o.student?.full_name||'')} <span class="sub" dir="ltr">${esc(o.student?.email||'')}</span></span>
    <b>טלפון</b><span>${o.student?.phone?`<a href="tel:${esc(o.student.phone)}" dir="ltr">${esc(o.student.phone)}</a>`:'—'}</span>
@@ -345,6 +361,11 @@ function subscribe(){
 
 /* ---------- events ---------- */
 document.addEventListener('submit', async e=>{
+  if(e.target.id==='qform'){ e.preventDefault(); const f=e.target, oid=+f.dataset.oid, h=+f.h.value, g=+f.g.value, d=f.d.value, fx=f.f?(+f.f.value||null):null;
+    if(!(h>0&&g>0&&d)) return toast('צריך למלא זמן, גרמים ומועד'); f.querySelector('button[type=submit]').disabled=true;
+    const {data,error}=await sb.rpc('staff_quote',{oid,hours:h,grams:g,ready:d,fixp:fx,note:f.n.value.trim()||null});
+    if(error){ f.querySelector('button[type=submit]').disabled=false; return toast('ההצעה לא נשלחה: '+error.message) }
+    toast(`נשלחה הצעה סופית: ${data} ₪`); await load(); if(S.open) await openOrder(S.open); return }
   if(e.target.id==='loginf'){ e.preventDefault();
     const email = e.target.e.value.trim();
     const {error} = await sb.auth.signInWithOtp({email, options:{emailRedirectTo: location.origin+location.pathname, shouldCreateUser:true}});
@@ -397,6 +418,7 @@ document.addEventListener('keydown', e=>{
   if((e.key==='Enter'||e.key===' ') && e.target.matches('.card[data-open]')){ e.preventDefault(); openOrder(+e.target.dataset.open) }
 });
 document.addEventListener('input', e=>{
+  if(e.target.closest&&e.target.closest('#qform')){ const f=e.target.closest('#qform'), o=S.orders.find(x=>x.id===+f.dataset.oid), v=o&&quotePreview(o,+f.h.value,+f.g.value,f.f?+f.f.value:0), el=$('#qprev'); if(el) el.innerHTML=v==null?(o.est_price?`ההערכה בהזמנה: ${o.est_price} ₪`:''):`מחיר סופי: <b>${v} ₪</b>${o.est_price?` · ההערכה בהזמנה: ${o.est_price} ₪ (${v>=o.est_price?'+':''}${v-o.est_price} ₪)`:''}` }
   if(e.target.id==='deskq'){ S.q=e.target.value.replace(/\D/g,''); const pos=e.target.selectionStart; render(); const i=$('#deskq'); if(i){i.focus();i.setSelectionRange(pos,pos)} }
   if(e.target.id==='allq'){ S.q=e.target.value; render(); const i=$('#allq'); if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)} }
   if(e.target.dataset.prog){ $('#pv').textContent=e.target.value+'%' }
