@@ -377,7 +377,11 @@ document.addEventListener('change', async e=>{
   if(e.target.dataset.prog){ const id=+e.target.dataset.prog, v=+e.target.value; const {error}=await sb.from('orders').update({print_progress:v}).eq('id',id); if(!error){ const o=S.orders.find(x=>x.id===id); o.print_progress=v; toast(`ההתקדמות עודכנה: ${v}%`) } }
 });
 
-sb.auth.getSession().then(({data})=>onSession(data.session));
+sb.auth.getSession().then(({data})=>{
+  /* a link from an older email leaves an error in the address; clear it, and explain only if the sign-in really failed */
+  const h=new URLSearchParams(location.hash.slice(1)),err=h.get('error_code');
+  if(err){history.replaceState(null,'',location.pathname); if(!data.session){S.user=null;loginView(err==='otp_expired'?'הקישור במייל כבר שומש או שפג תוקפו. שלחי קוד חדש.':'הכניסה לא הצליחה. נסי שוב.',true);return}}
+  onSession(data.session)});
 sb.auth.onAuthStateChange((ev, session)=>{ if((ev==='SIGNED_IN'&&!S.user)||ev==='SIGNED_OUT') setTimeout(()=>onSession(session),0) });
 </script>
 </body>
