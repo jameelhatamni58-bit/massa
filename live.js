@@ -155,22 +155,28 @@ function specOf(){const a=S.a,e=aEst(),B=aBodies(),T=aTotals();
   crop:a.cshape?{shape:a.cshape}:a.crect?{rect:a.crect}:null,deleted:(a.delStack||[]).length,
   plot:a.plotMode==='extract'?{keep_existing:a.keepExisting!==false,alts:(a.alts||[]).length,summary:(rr.find(r=>r[0]==='מגרש')||[])[1]||''}:null,
   est:{grams:Math.round(T.g),hours:T.h,parts:e?cutPlan(a,a.scale).parts+aExtra().parts:aParts().length}}}
-/* קובץ מוכן להדפסה: OBJ במילימטרים, בקנה המידה שנבחר, אחרי החיתוך, המחיקות והתיקונים.
-   כל גוש הוא אובייקט, והצבע שלו כתוב בקודקודים (v x y z r g b), כי כך Bambu Studio קורא צבעים מ-OBJ */
-async function buildPrintObj(){const a=S.a;if(!a.model)return null;const B=aBodies(),U=(window.MASSAEngine&&MASSAEngine.UNIT_MM[a.model.units])||1,k=U/a.scale;
- let mz=Infinity;B.forEach(b=>{const t=b.tris;for(let i=2;i<t.length;i+=3)if(t[i]<mz)mz=t[i]});if(!isFinite(mz))return null;
- const parts=[],enc=new TextEncoder(),gz=new fflate.Gzip({level:6},(c,fin)=>{parts.push(c)});let base=1,buf=[],len=0;
- const flush=f=>{if(buf.length){gz.push(enc.encode(buf.join('')),!!f);buf=[];len=0}else if(f)gz.push(new Uint8Array(0),true)};
- const put=x=>{buf.push(x);len+=x.length;if(len>4e6)flush(false)};
- put(`# MASSA print file · 1:${a.scale} · millimetres · ${B.length} bodies\n`);
- for(let n=0;n<B.length;n++){const b=B[n],L=lk(b.id),hex=(CK[L.c]||CK.white)[2],c=parseInt(hex.slice(1),16),rgb=` ${((c>>16&255)/255).toFixed(3)} ${((c>>8&255)/255).toFixed(3)} ${((c&255)/255).toFixed(3)}`;
-  put(`o body_${n+1}_${L.c}${L.t&&L.t!=='smooth'?'_'+L.t:''}\n`);
-  const t=b.tris,map=new Map(),idx=new Int32Array(t.length/3);let cnt=0;
-  for(let i=0,v=0;i<t.length;i+=3,v++){const x=t[i]*k,y=t[i+1]*k,z=(t[i+2]-mz)*k,key=Math.round(x*1000)+','+Math.round(y*1000)+','+Math.round(z*1000);let j=map.get(key);
-   if(j===undefined){j=cnt++;map.set(key,j);put(`v ${x.toFixed(3)} ${y.toFixed(3)} ${z.toFixed(3)}${rgb}\n`)}idx[v]=base+j}
-  for(let v=0;v<idx.length;v+=3)if(idx[v]!==idx[v+1]&&idx[v+1]!==idx[v+2]&&idx[v]!==idx[v+2])put(`f ${idx[v]} ${idx[v+1]} ${idx[v+2]}\n`);
-  base+=cnt;if(n%20===19)await new Promise(r=>setTimeout(r,0))}
- flush(true);let tot=0;parts.forEach(p=>tot+=p.length);const out=new Uint8Array(tot);let o=0;parts.forEach(p=>{out.set(p,o);o+=p.length});return out}
+/* קובץ מוכן להדפסה: 3MF במילימטרים, בקנה המידה שנבחר, אחרי החיתוך, המחיקות והתיקונים.
+   כל גוש הוא אובייקט נפרד בשם body_N_צבע, עם הצבע שלו (basematerials), כדי שבסלייסר אפשר לבחור כל גוש ולתת לו פילמנט ומרקם */
+async function buildPrint3mf(){const a=S.a;if(!a.model)return null;const B=aBodies(),U=(window.MASSAEngine&&MASSAEngine.UNIT_MM[a.model.units])||1,k=U/a.scale;
+ let mn=[Infinity,Infinity,Infinity],mx=[-Infinity,-Infinity,-Infinity];B.forEach(b=>{const t=b.tris;for(let i=0;i<t.length;i+=3)for(let d=0;d<3;d++){const v=t[i+d];if(v<mn[d])mn[d]=v;if(v>mx[d])mx[d]=v}});
+ if(!isFinite(mn[0]))return null;const off=[128-(mn[0]+mx[0])/2*k,128-(mn[1]+mx[1])/2*k,-mn[2]*k];
+ const enc=new TextEncoder(),chunks=[];let buf=[],len=0;const flush=()=>{if(buf.length){chunks.push(enc.encode(buf.join('')));buf=[];len=0}};const put=x=>{buf.push(x);len+=x.length;if(len>4e6)flush()};
+ const used=[...new Set(B.map(b=>lk(b.id).c))],mi=Object.fromEntries(used.map((c,i)=>[c,i]));
+ put(`<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n<metadata name="Title">MASSA 1:${a.scale}</metadata>\n<resources>\n<basematerials id="1">${used.map(c=>`<base name="${c}" displaycolor="${((CK[c]||CK.white)[2]).toUpperCase()}FF"/>`).join('')}</basematerials>\n`);
+ const ids=[];
+ for(let n=0;n<B.length;n++){const b=B[n],L=lk(b.id),t=b.tris,map=new Map(),idx=new Int32Array(t.length/3);let cnt=0;const id=n+2;
+  put(`<object id="${id}" type="model" name="body_${n+1}_${L.c}${L.t&&L.t!=='smooth'?'_'+L.t:''}" pid="1" pindex="${mi[L.c]}"><mesh><vertices>`);
+  for(let i=0,v=0;i<t.length;i+=3,v++){const x=t[i]*k+off[0],y=t[i+1]*k+off[1],z=t[i+2]*k+off[2],key=Math.round(x*1000)+','+Math.round(y*1000)+','+Math.round(z*1000);let j=map.get(key);
+   if(j===undefined){j=cnt++;map.set(key,j);put(`<vertex x="${x.toFixed(3)}" y="${y.toFixed(3)}" z="${z.toFixed(3)}"/>`)}idx[v]=j}
+  put(`</vertices><triangles>`);let nt=0;
+  for(let v=0;v<idx.length;v+=3)if(idx[v]!==idx[v+1]&&idx[v+1]!==idx[v+2]&&idx[v]!==idx[v+2]){put(`<triangle v1="${idx[v]}" v2="${idx[v+1]}" v3="${idx[v+2]}"/>`);nt++}
+  put(`</triangles></mesh></object>\n`);if(nt)ids.push(id);if(n%20===19)await new Promise(r=>setTimeout(r,0))}
+ put(`</resources>\n<build>${ids.map(i=>`<item objectid="${i}"/>`).join('')}</build>\n</model>\n`);flush();
+ let tot=0;chunks.forEach(c=>tot+=c.length);const model=new Uint8Array(tot);let o=0;chunks.forEach(c=>{model.set(c,o);o+=c.length});
+ const files={'[Content_Types].xml':enc.encode('<?xml version="1.0" encoding="UTF-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>'),
+  '_rels/.rels':enc.encode('<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'),
+  '3D/3dmodel.model':model};
+ return await new Promise((res,rej)=>fflate.zip(files,{level:6},(e,out)=>e?rej(e):res(out)))}
 H.set('payA',async function(){const a=S.a,l=aLines(),tot=sum(l),urg=a.day&&rInfo(a.day).urgent;
  if(L.busy)return;
  if(!a.src){S.toast='לא נמצא קובץ. צריך להעלות אותו שוב';render();return}
@@ -185,8 +191,8 @@ H.set('payA',async function(){const a=S.a,l=aLines(),tot=sum(l),urg=a.day&&rInfo
   const up=await sb.storage.from('models').upload(path,z,{contentType:'application/gzip',upsert:false});
   if(up.error)throw up.error;
   let printPath=null;
-  try{L.busy='מכינים קובץ מוכן להדפסה…';render();const ob=await buildPrintObj();
-   if(ob&&ob.byteLength<=50*1024*1024){const pp=`${L.user.id}/${Date.now()}.print.obj.gz`,r2=await sb.storage.from('models').upload(pp,ob,{contentType:'application/gzip',upsert:false});if(!r2.error)printPath=pp}}catch(err){console.error(err)}
+  try{L.busy='מכינים קובץ מוכן להדפסה…';render();const ob=await buildPrint3mf();
+   if(ob&&ob.byteLength<=50*1024*1024){const pp=`${L.user.id}/${Date.now()}.print.3mf`,r2=await sb.storage.from('models').upload(pp,ob,{contentType:'application/octet-stream',upsert:false});if(!r2.error)printPath=pp}}catch(err){console.error(err)}
   L.busy='שומרים את ההזמנה…';render();
   const sp=specOf(),T=aTotals();
   const {data:id,error}=await sb.rpc('create_order',{p:{name:`מודל · ${a.file}`,file_path:path,file_name:a.file,print_file_path:printPath,scale:a.scale,spec:sp,lines:l,price:tot,

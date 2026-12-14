@@ -161,11 +161,13 @@ function mainAction(o){
 
 /* צעדי ההכנה ב-Bambu Studio, לפי מה שהסטודנטית בחרה */
 function prepItems(o){const sp=o.spec||{},cols=usedColors(o),it=[],nm=id=>{const c=colorOf(id);return c?c.name:id};
-  it.push(['file',o.print_file_path?'הורדת הקובץ המוכן להדפסה (OBJ)':'הורדת הקובץ המקורי והמרה ל-STL או 3MF',o.print_file_path?`במילימטרים, בקנה מידה 1:${o.scale}, אחרי החיתוך והמחיקות שהסטודנטית עשתה`:'בהזמנה הזו אין קובץ מוכן. Bambu Studio לא פותח קבצי Rhino, SketchUp או Revit']);
-  it.push(['import','גרירת הקובץ ל-Bambu Studio ואישור התאמת הצבעים','בחלון שנפתח בייבוא OBJ, כל צבע מותאם לפילמנט']);
+  const fmt=/\.gz$/.test(o.print_file_path||'')?'OBJ':'3MF';
+  it.push(['file',o.print_file_path?`הורדת הקובץ המוכן להדפסה (${fmt})`:'הורדת הקובץ המקורי והמרה ל-STL או 3MF',o.print_file_path?`במילימטרים, בקנה מידה 1:${o.scale}, אחרי החיתוך והמחיקות שהסטודנטית עשתה`:'בהזמנה הזו אין קובץ מוכן. Bambu Studio לא פותח קבצי Rhino, SketchUp או Revit']);
+  it.push(['import','גרירת הקובץ ל-Bambu Studio ובדיקת הצבעים',fmt==='3MF'?'כל גוש מופיע ברשימת Objects כאובייקט נפרד בשם body_N_צבע. לבדוק שלכל אובייקט נבחר הפילמנט הנכון (עמודת Fila.)':'בחלון שנפתח בייבוא OBJ, כל צבע מותאם לפילמנט']);
+  it.push(['repair','תיקון רשת אם צריך','אם ליד שם האובייקט מופיע משולש כתום (open edges), לוחצים Repair']);
   it.push(['ams','טעינת הצבעים ב-AMS',cols.length?cols.map((c,i)=>`שקע ${i+1}: ${nm(c)}`).join(' · '):'שקע 1: לבן']);
   const fz=sp.fuzzy||{};Object.entries(fz).forEach(([t,f])=>{const names=(sp.bodies||[]).map((b,i)=>b.texture===t?'body_'+(i+1):null).filter(Boolean);
-    it.push(['fz_'+t,`Fuzzy Skin ל${texName(t)}`,`בהגדרות האובייקטים ${names.slice(0,6).join(', ')}${names.length>6?' ועוד '+(names.length-6):''}: ${f.mode==='holes'?'Contour and hole':'Contour'} · Thickness ${f.th} מ״מ · Point distance ${f.pd} מ״מ`])});
+    it.push(['fz_'+t,`Fuzzy Skin ל${texName(t)}`,`לבחור ברשימת Objects את ${names.slice(0,6).join(', ')}${names.length>6?' ועוד '+(names.length-6):''}, קליק ימני ← הוספת הגדרות ← Fuzzy skin: ${f.mode==='holes'?'Contour and hole':'Contour'} · Thickness ${f.th} מ״מ · Point distance ${f.pd} מ״מ`])});
   if(o.parts>1)it.push(['cut',`חיתוך ל-${o.parts} חלקים`,'המודל גדול ממשטח ה-X2D (25.6 × 25.6 ס״מ)']);
   if(sp.plot)it.push(['plot','מגרש ההתערבות',sp.plot.summary||'']);
   if(sp.fix==='team'&&sp.fix_manual)it.push(['fix','תיקון ידני של הקובץ','לפי הצעת המחיר שאושרה']);
@@ -269,7 +271,7 @@ function drawerHTML(){
   return `<div class="dh"><div><div class="sub">#${o.id} · ${ST[o.status]}</div><h2 id="dtitle" style="font-size:20px;margin:2px 0 0">${esc(o.name)}</h2></div><button class="x" data-close="1" aria-label="סגירה">✕</button></div>
   ${o.status==='failed'?`<div class="msg err">הסטודנטית קיבלה הודעה על התקלה ומועד חדש (${fmtD(o.ready_date)}). ההזמנה תחזור לתור כשתאשר.</div>`:''}
   <div class="act" style="display:flex;gap:8px;flex-wrap:wrap">${a?`<button class="btn ${a[2]||''}" data-main="${o.id}" ${a[3]?'disabled':''}>${a[0]}</button>`:''}
-   ${o.print_file_path?`<button class="btn sec" data-pfile="${o.id}">הורדת קובץ להדפסה (OBJ)</button>`:''}${o.file_path?`<button class="btn sec" data-file="${o.id}">${o.print_file_path?'הקובץ המקורי':'הורדת הקובץ'}</button>`:''}
+   ${o.print_file_path?`<button class="btn sec" data-pfile="${o.id}">הורדת קובץ להדפסה (${/\.gz$/.test(o.print_file_path)?'OBJ':'3MF'})</button>`:''}${o.file_path?`<button class="btn sec" data-file="${o.id}">${o.print_file_path?'הקובץ המקורי':'הורדת הקובץ'}</button>`:''}
    ${canFail?`<button class="btn sec" data-failopen="1">דיווח על תקלה</button>`:''}</div>
   <form id="failf" class="panel hide" style="margin-top:12px"><h4 style="margin:0 0 8px">תקלה בהדפסה</h4>
    <div class="grid2"><label class="field">מועד חדש<input class="in" type="date" name="d" required min="${new Date().toISOString().slice(0,10)}"></label>
@@ -277,7 +279,7 @@ function drawerHTML(){
    <div style="margin-top:10px;display:flex;gap:8px"><button class="btn warn" type="submit">שליחה לסטודנטית</button><button class="btn sec" type="button" data-failopen="0">ביטול</button></div></form>
   ${o.status==='printing'?`<div class="blk"><h4>התקדמות ההדפסה: <span id="pv">${o.print_progress}%</span></h4><input type="range" min="0" max="100" step="5" value="${o.print_progress}" data-prog="${o.id}" style="width:100%" aria-label="התקדמות ההדפסה"></div>`:''}
   ${o.status==='queued'?`<div class="msg">כדי להתחיל, לוחצים "התחלת הכנה". אז תופיע רשימת הצעדים להכנה ב-Bambu Studio.</div>`:''}
-  ${o.status==='prep'?(()=>{const it=prepItems(o),ch=o.prep_checks||{},done=it.filter(x=>ch[x[0]]).length;return `<div class="blk"><h4>הכנה ב-Bambu Studio · ${done} מתוך ${it.length}</h4>${it.map(x=>`<button class="chk ${ch[x[0]]?'on':''}" data-chk="${x[0]}" aria-pressed="${!!ch[x[0]]}"><i aria-hidden="true">${ch[x[0]]?'✓':''}</i><span>${x[1]}${x[2]?`<small>${x[2]}</small>`:''}</span></button>`).join('')}${done<it.length?'<p class="sub" style="margin:6px 0 0">"נשלח למדפסת" נפתח אחרי שכל הצעדים מסומנים.</p>':''}</div>`})():''}
+  ${o.status==='prep'?(()=>{const it=prepItems(o),ch=o.prep_checks||{},done=it.filter(x=>ch[x[0]]).length;return `<div class="blk"><h4>הכנה ב-<bdi>Bambu Studio</bdi> · <bdi>${done} מתוך ${it.length}</bdi></h4>${it.map(x=>`<button class="chk ${ch[x[0]]?'on':''}" data-chk="${x[0]}" aria-pressed="${!!ch[x[0]]}"><i aria-hidden="true">${ch[x[0]]?'✓':''}</i><span>${x[1]}${x[2]?`<small>${x[2]}</small>`:''}</span></button>`).join('')}${done<it.length?'<p class="sub" style="margin:6px 0 0">"נשלח למדפסת" נפתח אחרי שכל הצעדים מסומנים.</p>':''}</div>`})():''}
   <div class="blk"><h4>פרטים</h4><div class="kv">
    <b>סטודנטית</b><span>${esc(o.student?.full_name||'')} <span class="sub" dir="ltr">${esc(o.student?.email||'')}</span></span>
    <b>טלפון</b><span>${o.student?.phone?`<a href="tel:${esc(o.student.phone)}" dir="ltr">${esc(o.student.phone)}</a>`:'—'}</span>
@@ -370,7 +372,7 @@ document.addEventListener('click', async e=>{
   if(d.failopen!==undefined){ $('#failf').classList.toggle('hide', d.failopen==='0'); if(d.failopen!=='0') $('#failf [name=d]').focus(); return }
   if(d.chk){ const o=S.orders.find(x=>x.id===S.open); if(!o) return; const ch={...(o.prep_checks||{})}; ch[d.chk]=!ch[d.chk]; const {error}=await sb.from('orders').update({prep_checks:ch}).eq('id',o.id); if(error) return toast('לא נשמר'); o.prep_checks=ch; return render() }
   if(d.pfile){ const o=S.orders.find(x=>x.id===+d.pfile); toast('מורידים את הקובץ…'); const {data,error}=await sb.storage.from('models').download(o.print_file_path); if(error) return toast('הקובץ לא נמצא');
-    const raw=fflate.gunzipSync(new Uint8Array(await data.arrayBuffer())); const u=URL.createObjectURL(new Blob([raw],{type:'text/plain'})); const a=document.createElement('a'); a.href=u; a.download=(o.file_name||('order-'+o.id)).replace(/\.[^.]+$/,'')+`_1-${o.scale||1}.obj`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),5000);
+    const gz=/\.gz$/.test(o.print_file_path), raw=gz?fflate.gunzipSync(new Uint8Array(await data.arrayBuffer())):data; const u=URL.createObjectURL(raw instanceof Blob?raw:new Blob([raw])); const a=document.createElement('a'); a.href=u; a.download=`order-${o.id}_1-${o.scale||1}.${gz?'obj':'3mf'}`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(u),5000);
     const ch={...(o.prep_checks||{}),file:true}; if(o.status==='prep'&&!(o.prep_checks||{}).file){ await sb.from('orders').update({prep_checks:ch}).eq('id',o.id); o.prep_checks=ch; render() } return }
   if(d.file){ const o=S.orders.find(x=>x.id===+d.file);
     if(/\.gz$/.test(o.file_path)){ toast('מורידים את הקובץ…'); const {data,error}=await sb.storage.from('models').download(o.file_path); if(error) return toast('הקובץ לא נמצא');
