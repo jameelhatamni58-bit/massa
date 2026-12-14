@@ -136,14 +136,37 @@
     const noise = (g, cells, lo, hi, sz) => { g.fillStyle = '#808080'; g.fillRect(0, 0, n, n); for (let i = 0; i < cells; i++) { const v = lo + rnd() * (hi - lo) | 0, w = sz[0] + rnd() * (sz[1] - sz[0]); g.fillStyle = `rgb(${v},${v},${v})`; g.beginPath(); g.arc(rnd() * n, rnd() * n, w, 0, 7); g.fill(); } };
     let out;
     if (kind === 'rough') out = { map: null, bump: mk((g) => noise(g, 26000, 40, 220, [0.8, 2.2])), bs: 1 };
-    else if (kind === 'concrete') out = {
-      map: mk((g) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, n, n); for (let i = 0; i < 9000; i++) { const v = 205 + rnd() * 50 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(rnd() * n, rnd() * n, 3, 3); } for (let i = 0; i < 260; i++) { g.fillStyle = 'rgba(70,70,70,.55)'; g.beginPath(); g.arc(rnd() * n, rnd() * n, 0.8 + rnd() * 2.2, 0, 7); g.fill(); } }),
-      bump: mk((g) => { noise(g, 14000, 70, 200, [1.2, 3.5]); for (let i = 0; i < 260; i++) { g.fillStyle = '#101010'; g.beginPath(); g.arc(rnd() * n, rnd() * n, 0.8 + rnd() * 2.2, 0, 7); g.fill(); } }), bs: 1.6 };
+    else if (kind === 'concrete') {
+      /* printed concrete (Fuzzy Skin on matte PLA): fine horizontal layer lines on walls, soft mottling, fine grain, a few small pores.
+         walls use box uvs where v = height, so rows in the texture become horizontal lines on the walls */
+      const LH = n / 64, pores = []; for (let i = 0; i < 70; i++) pores.push([rnd() * n, rnd() * n, 0.6 + rnd() * 1.1]);
+      out = {
+        map: mk((g) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, n, n);
+          for (let i = 0; i < 70; i++) { const v = 236 + rnd() * 16 | 0; g.fillStyle = `rgba(${v},${v},${v},.16)`; g.beginPath(); g.arc(rnd() * n, rnd() * n, 18 + rnd() * 60, 0, 7); g.fill(); }
+          for (let i = 0; i < 26000; i++) { const v = 222 + rnd() * 33 | 0; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(rnd() * n | 0, rnd() * n | 0, 1, 1); }
+          for (let y = 0; y < n; y += LH) for (let x = 0; x < n; x += 32) { g.fillStyle = `rgba(0,0,0,${0.03 + rnd() * 0.02})`; g.fillRect(x, y | 0, 32, 1); }
+          pores.forEach((q) => { g.fillStyle = 'rgba(80,80,80,.6)'; g.beginPath(); g.arc(q[0], q[1], q[2], 0, 7); g.fill(); }); }),
+        bump: mk((g) => { const im = g.createImageData(n, n), d = im.data;
+          for (let y = 0; y < n; y++) { const ph = (y % LH) / LH, ridge = 128 + 18 * Math.cos(ph * 2 * Math.PI);
+            for (let x = 0; x < n; x++) { const v = Math.max(0, Math.min(255, ridge + (rnd() - 0.5) * 30)), i = (y * n + x) * 4; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; } }
+          g.putImageData(im, 0, 0); pores.forEach((q) => { g.fillStyle = '#202020'; g.beginPath(); g.arc(q[0], q[1], q[2], 0, 7); g.fill(); }); }), bs: 0.55, walls: true };
+    }
     else out = {
       map: mk((g) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, n, n); g.fillStyle = '#ececec'; for (let i = 0; i < 40; i++) { g.globalAlpha = 0.25; g.beginPath(); g.arc(rnd() * n, rnd() * n, 20 + rnd() * 50, 0, 7); g.fill(); } g.globalAlpha = 1; for (let i = 0; i < 2200; i++) { const r = rnd(), v = r < 0.6 ? 15 + rnd() * 50 | 0 : r < 0.88 ? 110 + rnd() * 60 | 0 : 250; g.fillStyle = `rgba(${v},${v},${v},${0.7 + rnd() * 0.3})`; g.beginPath(); g.ellipse(rnd() * n, rnd() * n, 1.2 + rnd() * 3.6, 0.8 + rnd() * 2.4, rnd() * 3, 0, 7); g.fill(); } }),
       bump: mk((g) => noise(g, 9000, 95, 165, [1, 3])), bs: 0.6 };
     TEXC[kind] = out; return out;
   }
+  /* 1 on walls, 0 on roofs and floors (per triangle). used to keep roofs smoother than walls for concrete */
+  function wallAttr(tris) { const n = tris.length / 3, w = new Float32Array(n);
+    for (let f = 0; f < n; f += 3) { const i = f * 3, ux = tris[i + 3] - tris[i], uy = tris[i + 4] - tris[i + 1], uz = tris[i + 5] - tris[i + 2], vx = tris[i + 6] - tris[i], vy = tris[i + 7] - tris[i + 1], vz = tris[i + 8] - tris[i + 2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, L = Math.hypot(nx, ny, nz) || 1, k = Math.abs(nz) / L < 0.7 ? 1 : 0; w[f] = w[f + 1] = w[f + 2] = k; }
+    return w; }
+  function wallMat(THREE) { const WK = { value: 0 }, m = new THREE.MeshPhongMaterial({ side: THREE.DoubleSide, flatShading: true, shininess: 4, specular: 0x101010 }); m.userData.WK = WK;
+    m.onBeforeCompile = (sh) => { sh.uniforms.wallK = WK;
+      sh.vertexShader = 'attribute float wall;\nvarying float vWall;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvWall = wall;');
+      sh.fragmentShader = 'uniform float wallK;\nvarying float vWall;\n' + sh.fragmentShader.replace(/bumpScale \*/g, '(bumpScale * mix(1.0, mix(0.08, 1.0, vWall), wallK)) *')
+        .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = mix(diffuseColor.rgb, diffuse, (1.0 - vWall) * 0.85 * wallK);'); };
+    return m; }
   /* box-projected uvs, so a texture keeps the same size on every face */
   function boxUV(tris, cell) { const n = tris.length / 3, uv = new Float32Array(n * 2);
     for (let f = 0; f < n; f += 3) { const i = f * 3, ux = tris[i + 3] - tris[i], uy = tris[i + 4] - tris[i + 1], uz = tris[i + 5] - tris[i + 2], vx = tris[i + 6] - tris[i], vy = tris[i + 7] - tris[i + 1], vz = tris[i + 8] - tris[i + 2];
@@ -196,10 +219,10 @@
       if (B.plan) { const zs = []; let tot = 0; B.meshes.forEach((m) => { tot += m.g.attributes.position.count; }); const st = Math.max(1, Math.floor(tot / 50000));
         B.meshes.forEach((m) => { const a = m.g.attributes.position.array; for (let i = 2; i < a.length; i += 3 * st) zs.push(a[i]); }); zs.sort((x, y) => x - y);
         zl = zs[Math.floor(zs.length * 0.03)] || 0; zh = zs[Math.floor(zs.length * 0.97)] || 1; if (zh - zl < 1e-9) zh = zl + 1; }
-      B.meshes.forEach((m) => { m.g.setAttribute('uv', new THREE.BufferAttribute(boxUV(m.g.attributes.position.array, cell), 2));
+      B.meshes.forEach((m) => { m.g.setAttribute('uv', new THREE.BufferAttribute(boxUV(m.g.attributes.position.array, cell), 2)); m.g.setAttribute('wall', new THREE.BufferAttribute(wallAttr(m.g.attributes.position.array), 1));
         if (B.plan) { const a = m.g.attributes.position.array, col = new Float32Array(a.length); for (let i = 0; i < a.length; i += 9) { const z = Math.max(a[i + 2], a[i + 5], a[i + 8]), t = Math.max(0, Math.min(1, (z - zl) / (zh - zl))), band = t < 0.06 ? 0 : t < 0.22 ? 1 : t < 0.45 ? 2 : t < 0.7 ? 3 : 4, C = PLAN[band];
             for (let j = 0; j < 9; j += 3) { col[i + j] = C[0]; col[i + j + 1] = C[1]; col[i + j + 2] = C[2]; } } m.g.setAttribute('color', new THREE.BufferAttribute(col, 3)); }
-        m.mesh = new THREE.Mesh(m.g, B.plan ? new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }) : new THREE.MeshPhongMaterial({ side: THREE.DoubleSide, flatShading: true, shininess: 6, specular: 0x161616 })); m.mesh.userData.id = m.id; v.group.add(m.mesh);
+        m.mesh = new THREE.Mesh(m.g, B.plan ? new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }) : wallMat(THREE)); m.mesh.userData.id = m.id; v.group.add(m.mesh);
         if (!opts.noEdges) { const eg = new THREE.EdgesGeometry(m.g, 30); m.edges = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: 0x1b2530, transparent: true, opacity: 0.35 })); v.group.add(m.edges); } });
       const rf = opts.fitAll ? null : robustFit(bodies.map((b) => b.tris), THREE), c = rf ? rf.c : box.getCenter(new THREE.Vector3()); if (rf) s0.copy(rf.s); v.group.children.forEach((o) => o.position.set(-c.x, -c.y, -c.z)); v.r = Math.max(s0.x, s0.y, s0.z) || 1; v.dist = v.r * 2.1; v.tgt.set(0, 0, 0); B.c = c; B.zTop = box.max.z - c.z;
       const bc = box.getCenter(new THREE.Vector3()), bs = box.getSize(new THREE.Vector3()); B.ext = rf ? { cx: 0, cz: 0, w: rf.s.x, d: rf.s.y } : { cx: bc.x - c.x, cz: -(bc.y - c.y), w: bs.x, d: bs.y }; B.fitPending = true;
@@ -231,8 +254,8 @@
   /* colours, selection and hover for the bodies view */
   function applyLook() { if (!B) return; const lift = (V.r || 1) * 0.02;
     B.meshes.forEach((m) => { const L = B.look[m.id] || {}, mat = m.mesh.material, on = B.sel.has(m.id), hv = B.hover === m.id;
-      if (B.plan) { mat.color.set('#ffffff'); return; } mat.color.set(L.hex || '#f5f5f2'); const tx = L.tex && L.tex !== 'smooth' ? texCanvas(L.tex) : null, mp = tx ? tx.map : null, bp = tx ? tx.bump : null; if (mat.map !== mp || mat.bumpMap !== bp) { mat.map = mp; mat.bumpMap = bp; mat.bumpScale = tx ? tx.bs * 2.5 : 1; mat.needsUpdate = true; }
-      if (B.outline) { mat.emissive.set(hv ? 0x0d2a52 : 0x000000); if (m.edges) { m.edges.material.color.set(hv || on ? 0x1E62C0 : 0x1b2530); m.edges.material.opacity = hv || on ? 1 : B.sel.size ? 0.18 : 0.35; } }
+      if (B.plan) { mat.color.set('#ffffff'); return; } mat.color.set(L.hex || '#f5f5f2'); const tx = L.tex && L.tex !== 'smooth' ? texCanvas(L.tex) : null, mp = tx ? tx.map : null, bp = tx ? tx.bump : null; if (mat.map !== mp || mat.bumpMap !== bp) { mat.map = mp; mat.bumpMap = bp; mat.bumpScale = tx ? tx.bs * 2.5 : 1; mat.needsUpdate = true; } if (mat.userData.WK) mat.userData.WK.value = tx && tx.walls ? 1 : 0;
+      if (B.outline) { const allSel = B.sel.size >= B.meshes.length, blue = hv || (on && !allSel); mat.emissive.set(hv ? 0x0d2a52 : 0x000000); if (m.edges) { m.edges.material.color.set(blue ? 0x1E62C0 : 0x1b2530); m.edges.material.opacity = hv ? 0.9 : blue ? 0.7 : allSel ? 0.3 : B.sel.size ? 0.14 : 0.3; } }
       else { mat.emissive.set(hv ? 0x1d4f91 : on ? (B.strong ? 0x7a3000 : 0x2e1200) : 0x000000);
       if (m.edges) { m.edges.material.color.set(hv ? 0x1E62C0 : on ? 0xD35400 : 0x1b2530); m.edges.material.opacity = hv || on ? 1 : 0.35; } }
       m.mesh.visible = !L.hide; if (m.edges) m.edges.visible = !L.hide;
